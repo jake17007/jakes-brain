@@ -1,10 +1,10 @@
 // Dashboard app: one screen for the PC's monitor (it also works on the phone, stacked).
 //   the four pillars, big and bold
 //   Today        calories and protein against the Food goals
-//   Body         weight and body fat: every reading, the smoothed trend and the plan line
-//                (3 months by default, or the whole plan)
+//   Body         weight and body fat: every reading, the smoothed trend and the plan line to the goal
 //   Net worth    the figure, where it stands against the net-worth goal's plan line, and the chart
-//                (Goal view by default, or Year to date)
+//   The charts walk through their ranges by themselves, longest first: Goal (everything, out to
+//   the goal date), 1 year, 1 month. A click on a range holds it for a while.
 //   Last 14 days one row each for workouts (which kind), reels posted and meditation
 // Everything comes from GET /api/dashboard (server/apps/dashboard.js) and refreshes every minute.
 // On a device where Finances is locked, the net-worth card says so instead of showing numbers.
@@ -12,7 +12,7 @@ import * as kit from '../../kit.js';
 import { drawWorth, dayNum, planAt, money, compact } from './chart.js';
 import { drawBody, dayFloat, planLine } from './body.js';
 
-const { api, el, fmt, navbar, store, nav } = kit;
+const { api, el, fmt, navbar, nav } = kit;
 
 const PILLARS = [
   'Physical and mental health',
@@ -22,8 +22,11 @@ const PILLARS = [
 ];
 const DAYS = 14;
 const REFRESH_MS = 60_000;
-const VIEW_KEY = 'dashboard.worth.view';
-const BODY_VIEW_KEY = 'dashboard.body.view';
+// The chart ranges, longest first, and how long each one stays up on an untouched screen.
+const RANGES = [['goal', 'Goal'], ['year', '1 year'], ['month', '1 month']];
+const CYCLE_MS = 15_000;
+const HOLD_AFTER_CLICK_MS = 120_000;   // a range picked by hand stays this long
+const HOLD_AFTER_HOVER_MS = 30_000;    // and reading a chart with the pointer pauses the walk
 const UNLOCK_KEY = 'finances.unlock';   // the token the Finances app keeps for this tab
 
 // Chart colour slots (web/apps/dashboard/styles.css: --s1 … --s8). A workout's colour follows
@@ -56,12 +59,15 @@ export default {
       el('section', { class: 'db-pillars', 'aria-label': 'What matters' }, PILLARS.map((text) => el('h2', { class: 'db-pillar', text }))),
       el('div', { class: 'db-main' }, els.today, els.body, els.worth),
       els.days));
-    s = { els, data: null, seen: '', view: store.get(VIEW_KEY, 'goal') === 'ytd' ? 'ytd' : 'goal', bodyView: store.get(BODY_VIEW_KEY, 'recent') === 'plan' ? 'plan' : 'recent', listeners: [], timers: [], observer: null, loading: false };
+    s = { els, data: null, seen: '', range: 'goal', holdUntil: 0, listeners: [], timers: [], observer: null, loading: false };
 
     for (const box of [els.today, els.body, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
     tick();
     load();
-    s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS));
+    s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS), setInterval(cycle, CYCLE_MS));
+    for (const card of [els.body, els.worth]) {
+      listen(card, 'pointermove', () => { s.holdUntil = Math.max(s.holdUntil, Date.now() + HOLD_AFTER_HOVER_MS); });
+    }
     listen(window, 'jakesdata:online', load);
     listen(window, 'jakesdata:foreground', load);
     listen(document, 'visibilitychange', () => { if (!document.hidden) load(); });
@@ -123,6 +129,34 @@ async function load() {
   }
 }
 
+// ---------------------------------------------------------------- chart ranges
+
+// Next range, longest to shortest and round again, unless someone is reading or picked one.
+function cycle() {
+  if (!s || !s.data || document.hidden || Date.now() < s.holdUntil) return;
+  const at = RANGES.findIndex(([id]) => id === s.range);
+  setRange(RANGES[(at + 1) % RANGES.length][0]);
+}
+
+function setRange(id) {
+  s.range = id;
+  for (const button of s.els.body.parentElement.querySelectorAll('.db-seg button')) {
+    const on = button.dataset.range === id;
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+  }
+  drawChart();
+  drawBodyCharts();
+}
+
+function rangeButtons() {
+  return el('div', { class: 'db-seg', role: 'group', 'aria-label': 'Chart range' },
+    ...RANGES.map(([id, text]) => el('button', {
+      type: 'button', class: s.range === id ? 'on' : '', 'aria-pressed': String(s.range === id), text, dataset: { range: id },
+      'on:click': () => { s.holdUntil = Date.now() + HOLD_AFTER_CLICK_MS; setRange(id); },
+    })));
+}
+
 function render() {
   renderToday();
   renderBody();
@@ -182,18 +216,12 @@ function renderBody() {
     return box.replaceChildren(label('Body'),
       note(body.connected ? body.sync_error || 'Waiting for the first readings from the scale.' : 'No scale is connected yet.'));
   }
-  const today = dayNum(s.data.today);
-  const views = el('div', { class: 'db-seg', role: 'group', 'aria-label': 'Chart range' },
-    ...[['recent', '3 months'], ['plan', 'Plan']].map(([id, text]) => el('button', {
-      type: 'button', class: s.bodyView === id ? 'on' : '', 'aria-pressed': String(s.bodyView === id), text,
-      'on:click': () => { if (s.bodyView !== id) { s.bodyView = id; store.set(BODY_VIEW_KEY, id); renderBody(); } },
-    })));
   const panels = [
     { name: 'Weight', raw: 'weight_lb', trend: 'weight_trend_lb', unit: ' lb', format: (v) => `${v.toFixed(1)} lb` },
     { name: 'Body fat', raw: 'fat_pct', trend: 'fat_trend_pct', unit: '%', format: (v) => `${v.toFixed(1)}%` },
   ].map((panel) => {
     const line = planLine(body.plan, panel.raw);
-    const next = line.slice(1).find((mark) => mark.n >= today);
+    const goal = line.length > 1 ? line[line.length - 1] : null;   // where the plan ends is the goal
     const change = body.change ? body.change[panel.raw] : null;
     const value = body.latest[panel.trend];
     const chart = el('div', { class: 'db-chart db-chart-small' });
@@ -208,17 +236,17 @@ function renderBody() {
           el('span', { class: 'db-body-value', text: value === null ? '—' : panel.format(value) })),
         el('div', { class: 'db-body-meta' },
           change === null || change === undefined ? null : el('div', { text: `${signed(change, panel.unit)} in 30 days` }),
-          next ? el('div', { text: `Plan: ${panel.format(next.v).replace('.0', '')} by ${fmt.date(local(next.date))}` }) : null)),
+          goal ? el('div', { text: `Goal: ${panel.format(goal.v).replace('.0', '')} by ${fmt.date(local(goal.date), { year: true })}` }) : null)),
       chart);
   });
-  box.replaceChildren(el('div', { class: 'db-head' }, label('Body'), views), ...panels);
+  box.replaceChildren(el('div', { class: 'db-head' }, label('Body'), rangeButtons()), ...panels);
   drawBodyCharts();
 }
 
 function drawBodyCharts() {
   if (!s || !s.data) return;
   for (const { chart, series, line, format, name } of s.els.bodyCharts) {
-    drawBody(chart, { series, line, today: s.data.today, view: s.bodyView, format, name });
+    drawBody(chart, { series, line, today: s.data.today, view: s.range, format, name });
   }
 }
 
@@ -238,12 +266,7 @@ function renderWorth() {
   }
 
   const goal = worth.goal;
-  if (!goal) s.view = 'ytd';
-  const views = goal ? el('div', { class: 'db-seg', role: 'group', 'aria-label': 'Chart range' },
-    ...[['goal', 'Goal'], ['ytd', 'Year to date']].map(([id, text]) => el('button', {
-      type: 'button', class: s.view === id ? 'on' : '', 'aria-pressed': String(s.view === id), text,
-      'on:click': () => { if (s.view !== id) { s.view = id; store.set(VIEW_KEY, id); renderWorth(); } },
-    }))) : null;
+  const views = rangeButtons();
 
   const stats = [];
   if (goal) {
@@ -274,7 +297,7 @@ const stat = (name, value) => el('div', { class: 'db-stat' }, el('div', { class:
 function drawChart() {
   if (!s || !s.els.chart || !s.data) return;
   const worth = s.data.networth;
-  drawWorth(s.els.chart, { points: worth.points, goal: worth.goal, today: s.data.today, view: s.view });
+  drawWorth(s.els.chart, { points: worth.points, goal: worth.goal, today: s.data.today, view: s.range });
 }
 
 // ---------------------------------------------------------------- last 14 days

@@ -8,7 +8,7 @@
 //
 // food:       { calories, protein, goals: { calories, protein } }           (Food's day totals and goals)
 // body:       { connected, sync_error, latest, change, plan, points: [{ t, weight_lb, fat_pct, weight_trend_lb,
-//             fat_trend_pct }] }   the Body app's readings for the last 150 days with their smoothed trend,
+//             fat_trend_pct }] }   the Body app's readings (up to 1500 days back) with their smoothed trend,
 //             and its plan ({ start, waypoints }) for the plan lines; latest is null with no readings
 // workouts:   { days: { 'YYYY-MM-DD': [{ id, title, kind, minutes }] } }    kind = the title without its
 //             "Week 3 · " style prefix, e.g. "Upper B"
@@ -144,9 +144,9 @@ export default {
       return { days };
     }
 
-    // Readings for the chart (about five months back, so the three-month view starts with a settled trend).
+    // Every reading there is (the longest chart range shows the whole history).
     async function body() {
-      const data = await local('/api/body?days=150');
+      const data = await local('/api/body?days=1500');
       return {
         connected: data.connected,
         sync_error: (data.sync && data.sync.last_error) || '',

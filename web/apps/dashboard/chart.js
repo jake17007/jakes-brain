@@ -1,8 +1,9 @@
 // The Dashboard's net-worth chart: plain SVG drawn at the box's real pixel size (the app redraws
-// it on resize). Two views:
-//   goal — from the first balance to the goal's target date: the dashed plan line from the
-//          goal's start to its target, and the net-worth line so far
-//   ytd  — this year's net worth on its own scale
+// it on resize). Three ranges:
+//   goal  — from the first balance to the goal's target date: the dashed plan line from the
+//           goal's start to its target, and the net-worth line so far
+//   year  — the last 12 months of net worth on their own scale
+//   month — the last 30 days
 // Hover (or focus + arrow keys) moves a crosshair with a readout; a hidden table carries the same
 // numbers for a screen reader.
 import { el, fmt } from '../../kit.js';
@@ -64,7 +65,13 @@ export function xTicks(x0, x1, plotW, fontPx) {
       every = candidate;
       if (months.filter((n) => asDate(n).getMonth() % candidate === 0).length <= room) break;
     }
-    const kept = months.filter((n) => asDate(n).getMonth() % every === 0);
+    let kept = months.filter((n) => asDate(n).getMonth() % every === 0);
+    if (every === 12) {
+      // One tick a year: the year alone, and every second or third one when even those crowd.
+      const skip = Math.ceil(kept.length / Math.max(room, 2));
+      kept = kept.filter((n, i) => (kept.length - 1 - i) % skip === 0);
+      return kept.map((n) => ({ n, label: String(asDate(n).getFullYear()) }));
+    }
     return kept.map((n, i) => {
       const date = asDate(n);
       const label = date.toLocaleString(undefined, { month: 'short' });
@@ -103,8 +110,8 @@ export function drawWorth(box, { points, goal, today, view }) {
     yLo = lo < 0 ? lo - (hi - lo) * 0.035 : 0;
     yHi = hi;
   } else {
-    const jan1 = dayNum(`${today.slice(0, 4)}-01-01`);
-    pts = all.filter((p) => p.n >= jan1);
+    const from = tN - (view === 'month' ? 30 : 365);
+    pts = all.filter((p) => p.n >= from);
     if (!pts.length) pts = all.slice(-1);
     x0 = pts[0].n;
     x1 = Math.max(tN, pts[pts.length - 1].n, x0 + 1);
@@ -129,7 +136,7 @@ export function drawWorth(box, { points, goal, today, view }) {
 
   const summary = goalView
     ? `Net worth ${money(lastActual.v)} against a plan line reaching ${money(goal.target_value)} on ${fmt.date(asDate(dayNum(goal.target_date)), { year: true })}`
-    : `Net worth this year, now ${money(lastActual.v)}`;
+    : `Net worth over the last ${view === 'month' ? '30 days' : '12 months'}, now ${money(lastActual.v)}`;
   const svg = node('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'db-svg', role: 'img', 'aria-label': summary, tabindex: 0 });
 
   // Grid + y labels (recessive hairlines), then the month labels.

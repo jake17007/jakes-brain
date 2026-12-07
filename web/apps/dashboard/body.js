@@ -1,7 +1,8 @@
 // The Dashboard's weight and body-fat charts: every reading as a faint dot, the smoothed trend
-// as the line, and the plan as a dashed line through its waypoints. Two ranges:
-//   recent — the last 90 days and the next 30
-//   plan   — from 90 days ago to the plan's last waypoint
+// as the line, and the plan as a dashed line through its waypoints, ending at the goal. Three ranges:
+//   goal  — every reading there is, out to the plan's last waypoint (the goal)
+//   year  — the last 12 months and the next 45 days
+//   month — the last 30 days and the next 7
 // Hover (or focus + arrow keys) reads out the nearest reading, the trend and the plan there.
 import { el, fmt } from '../../kit.js';
 import { node, niceStep, xTicks, asDate, dayNum } from './chart.js';
@@ -43,8 +44,19 @@ export function drawBody(box, { series, line, today, view, format, name }) {
   if (W < 140 || H < 70 || !series.length) return;
   const fontPx = parseFloat(getComputedStyle(box).fontSize) || 12;
   const tN = dayNum(today);
-  const x0 = tN - 90;
-  const x1 = view === 'plan' && line.length ? Math.max(line[line.length - 1].n, tN + 30) : tN + 31;
+  const first = Math.floor(series[0].n);
+  let x0;
+  let x1;
+  if (view === 'goal') {
+    x0 = first;
+    x1 = line.length ? Math.max(line[line.length - 1].n, tN + 30) : tN + 30;
+  } else if (view === 'year') {
+    x0 = Math.max(first, tN - 365);
+    x1 = tN + 45;
+  } else {
+    x0 = tN - 30;
+    x1 = tN + 7;
+  }
   const shown = series.filter((p) => p.n >= x0 && p.n <= x1);
   if (!shown.length) return;
 
@@ -66,7 +78,8 @@ export function drawBody(box, { series, line, today, view, format, name }) {
   const yHi = Math.ceil((hi + span * 0.06) / step) * step;
   // A low point of the plan carries its label underneath: make sure there is room for it.
   const roughH = H - Math.ceil(fontPx * 0.8) - Math.ceil(fontPx * 1.9);
-  const cramped = line.some((mark, i) => i > 0 && mark.n > x0 && mark.n <= x1 && line[i + 1] && line[i + 1].v > mark.v
+  const lowPoint = (i) => (line[i + 1] ? line[i + 1].v > line[i].v : line[i - 1].v > line[i].v);
+  const cramped = line.some((mark, i) => i > 0 && mark.n > x0 && mark.n <= x1 && lowPoint(i)
     && ((mark.v - yLo) / (yHi - yLo)) * roughH < fontPx * 1.9);
   if (cramped) yLo -= step;
   const ticks = [];
@@ -100,7 +113,7 @@ export function drawBody(box, { series, line, today, view, format, name }) {
   }
   if (tN > x0 && tN < x1) svg.append(node('line', { x1: x(tN), x2: x(tN), y1: pad.t, y2: H - pad.b, class: 'db-today-line' }));
 
-  // The plan: dashed, clipped to the plot, with a ring and a label on each waypoint in view.
+  // The plan: dashed, clipped to the plot, a ring on each waypoint in view and a label on the goal.
   if (line.length > 1) {
     svg.append(node('polyline', { points: line.map((m) => `${x(m.n).toFixed(1)},${y(m.v).toFixed(1)}`).join(' '), class: 'db-plan db-plan-path', 'clip-path': `url(#${clipId})` }));
     line.forEach((mark, i) => {
@@ -109,12 +122,15 @@ export function drawBody(box, { series, line, today, view, format, name }) {
       const py = y(mark.v);
       svg.append(node('circle', { cx: px, cy: py, r: 4.5, class: 'db-target' }));
       const right = px > pad.l + plotW * 0.72;
-      // Keep the label off the line: under the mark when the plan climbs away from it, else over it.
+      // Keep the label off the line: under the mark when the plan climbs away from it or comes
+      // down into it at the end, else over it.
       const after = line[i + 1];
-      const climbs = Boolean(after) && after.v > mark.v + (yHi - yLo) * 0.02;
+      const slack = (yHi - yLo) * 0.02;
+      const under = after ? after.v > mark.v + slack : line[i - 1].v > mark.v + slack;
       const roomBelow = H - pad.b - py > fontPx * 1.7;
       const roomAbove = py - pad.t > fontPx * 1.3;
-      const below = (climbs && roomBelow) || !roomAbove;
+      const below = (under && roomBelow) || !roomAbove;
+      if (i < line.length - 1) return;
       svg.append(node('text', {
         x: px + (right ? -9 : 9), y: py + (below ? fontPx * 1.5 : -fontPx * 0.7), class: 'db-goal-label',
         'text-anchor': right ? 'end' : 'start', 'font-size': fontPx,
@@ -124,7 +140,8 @@ export function drawBody(box, { series, line, today, view, format, name }) {
 
   // Readings (quiet dots), then the trend on top.
   const dots = node('g', { class: 'db-raw' });
-  for (const p of shown) if (p.raw !== null) dots.append(node('circle', { cx: x(p.n).toFixed(1), cy: y(p.raw).toFixed(1), r: 2 }));
+  // Over a long range the single readings would be a smear: the trend alone says it better.
+  if (shown.length <= 420) for (const p of shown) if (p.raw !== null) dots.append(node('circle', { cx: x(p.n).toFixed(1), cy: y(p.raw).toFixed(1), r: 2 }));
   svg.append(dots);
   const trended = shown.filter((p) => p.trend !== null);
   svg.append(node('polyline', { points: trended.map((p) => `${x(p.n).toFixed(1)},${y(p.trend).toFixed(1)}`).join(' '), class: 'db-line' }));
@@ -188,14 +205,14 @@ export function drawBody(box, { series, line, today, view, format, name }) {
   svg.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    show((at === null ? last.n : at) + (event.key === 'ArrowLeft' ? -1 : 1) * (view === 'plan' ? 7 : 1));
+    show((at === null ? last.n : at) + (event.key === 'ArrowLeft' ? -1 : 1) * (view === 'month' ? 1 : 7));
   });
 
-  // ---- the same numbers as a table (not shown; read by a screen reader): one row a week
+  // ---- the same numbers as a table (not shown; read by a screen reader): about 40 rows, a week apart at least
   const table = el('table', { class: 'db-sr' },
     el('caption', { text: summary }),
     el('tr', {}, el('th', { text: 'Date' }), el('th', { text: 'Trend' }), el('th', { text: 'Plan' })));
-  for (let n = Math.ceil(x0); n <= x1; n += 7) {
+  for (let n = Math.ceil(x0); n <= x1; n += Math.max(7, Math.round((x1 - x0) / 40))) {
     const before = shown.filter((p) => p.n <= n + 1 && p.trend !== null);
     const reading = n <= last.n + 1 && before.length ? before[before.length - 1] : null;
     const plan = planAt(line, n);

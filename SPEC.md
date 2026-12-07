@@ -568,17 +568,18 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   gateway forwards a fixed header list without Sec-Fetch-Site, and other devices are not loopback.
 - UI (`web/apps/dashboard/`, full-bleed): the four pillars in large bold type (the same four as the
   Graph's Core 4 view); Today = calories and protein as meters against the Food goals; Body = weight
-  and body fat, each with every reading as a faint dot, the smoothed trend as the line and the Body
-  plan as a dashed line, in two ranges kept in kit.store `dashboard.body.view`: 3 months (default; the
-  last 90 days and the next 30) and Plan (out to the plan's last waypoint, each waypoint labelled);
+  and body fat, each with the readings as faint dots, the smoothed trend as the line and the Body plan
+  as a dashed line ending at the goal (the plan's last waypoint, which the card names as "Goal");
   Net worth =
-  the figure, "against the plan" / "needed from here" / time left, and a chart with two views kept in
-  kit.store `dashboard.worth.view`: Goal (default; first balance → the goal's target date, the dashed
-  plan line from the goal's start value on its creation date to its target, and the net-worth line so
-  far) and Year to date (this year's net worth on its own scale); Last 14 days = one row each for
+  the figure, "against the plan" / "needed from here" / time left, and a chart (first balance → the
+  goal's target date, the dashed plan line from the goal's start value on its creation date to its
+  target, and the net-worth line so far); Last 14 days = one row each for
   workouts (cell = the kind, e.g. "Upper B", coloured by its first word), reels posted and meditation
   (minutes). A reels day the tracker has not looked at (its last successful look is over 36 hours old)
   is drawn as an outline, "no data", never as "nothing posted".
+- Chart ranges: Goal (everything there is, out to the goal date), 1 year, 1 month. On an untouched
+  screen every chart walks through them together, longest first, 15 s each. Clicking a range holds it
+  for two minutes; moving the pointer over a chart card pauses the walk for 30 s. Nothing is stored.
 - At 1000×620 and up it is one screen with no scrolling, type scaled to the window; below that the
   cards stack. Refreshes every minute and at midnight; redraws only when a number changed.
 - Chart colours are fixed slots (`--s1`…`--s8` in the app's styles.css, separate light and dark steps):
