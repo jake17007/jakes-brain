@@ -577,6 +577,8 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   workouts (cell = the kind, e.g. "Upper B", coloured by its first word), reels posted and meditation
   (minutes). A reels day the tracker has not looked at (its last successful look is over 36 hours old)
   is drawn as an outline, "no data", never as "nothing posted".
+- Goal and plan lines are red and dotted on every chart, and are drawn in every range (the net-worth
+  scale always reaches up to its goal line).
 - Chart ranges: Goal (everything there is, out to the goal date), 1 year, 1 month. On an untouched
   screen every chart walks through them together, longest first, 15 s each, and a small ring beside
   the range buttons fills up until the next change. Clicking a range holds it for two minutes; moving

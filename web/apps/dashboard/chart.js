@@ -2,8 +2,9 @@
 // it on resize). Three ranges:
 //   goal  — from the first balance to the goal's target date: the dashed plan line from the
 //           goal's start to its target, and the net-worth line so far
-//   year  — the last 12 months of net worth on their own scale
-//   month — the last 30 days
+//   year  — the last 12 months and the next 45 days
+//   month — the last 30 days and the next 7
+// The goal's plan line is drawn in every range, so the scale always reaches up to it.
 // Hover (or focus + arrow keys) moves a crosshair with a readout; a hidden table carries the same
 // numbers for a screen reader.
 import { el, fmt } from '../../kit.js';
@@ -114,9 +115,16 @@ export function drawWorth(box, { points, goal, today, view }) {
     pts = all.filter((p) => p.n >= from);
     if (!pts.length) pts = all.slice(-1);
     x0 = pts[0].n;
-    x1 = Math.max(tN, pts[pts.length - 1].n, x0 + 1);
-    const lo = Math.min(...pts.map((p) => p.v));
-    const hi = Math.max(...pts.map((p) => p.v));
+    x1 = Math.max(tN, pts[pts.length - 1].n) + (view === 'month' ? 7 : 45);
+    const inView = pts.map((p) => p.v);
+    if (goal) {
+      // The stretch of the plan line inside this range sets the scale too.
+      const a = Math.max(x0, dayNum(goal.start_date));
+      const b = Math.min(x1, dayNum(goal.target_date));
+      if (b > a) inView.push(planAt(goal, a), planAt(goal, b));
+    }
+    const lo = Math.min(...inView);
+    const hi = Math.max(...inView);
     const span = hi - lo || Math.max(1, Math.abs(hi) * 0.1);
     step = niceStep(span / 3);
     yLo = Math.floor((lo - span * 0.1) / step) * step;
@@ -164,6 +172,21 @@ export function drawWorth(box, { points, goal, today, view }) {
       `${compact(goal.target_value)} · ${fmt.date(asDate(dayNum(goal.target_date)), { year: true })}`));
   }
 
+  if (!goalView) {
+    if (tN > x0 && tN < x1) svg.append(node('line', { x1: x(tN), x2: x(tN), y1: pad.t, y2: H - pad.b, class: 'db-today-line' }));
+    if (goal) {
+      const a = Math.max(x0, dayNum(goal.start_date));
+      const b = Math.min(x1, dayNum(goal.target_date));
+      if (b > a) {
+        svg.append(node('line', { x1: x(a), y1: y(planAt(goal, a)), x2: x(b), y2: y(planAt(goal, b)), class: 'db-plan' }));
+        // A key in the empty corner above the balances says what the dotted line is.
+        const ky = pad.t + fontPx * 0.9;
+        svg.append(node('line', { x1: pad.l + 10, x2: pad.l + 36, y1: ky, y2: ky, class: 'db-plan' }));
+        svg.append(node('text', { x: pad.l + 44, y: ky + fontPx * 0.36, class: 'db-goal-label', 'font-size': fontPx * 1.05 }, 'Goal line'));
+      }
+    }
+  }
+
   svg.append(node('polyline', { points: pts.map((p) => `${x(p.n).toFixed(1)},${y(p.v).toFixed(1)}`).join(' '), class: 'db-line' }));
   svg.append(node('circle', { cx: x(lastActual.n), cy: y(lastActual.v), r: 5.5, class: 'db-end' }));
 
@@ -178,8 +201,8 @@ export function drawWorth(box, { points, goal, today, view }) {
 
   function show(n) {
     at = Math.max(x0, Math.min(x1, n));
-    if (!goalView) {
-      // Snap to the nearest day that has a balance.
+    if (!goalView && at <= lastActual.n) {
+      // Snap to the nearest day that has a balance (past the last one, read the plan by day).
       at = pts.reduce((best, p) => (Math.abs(p.n - at) < Math.abs(best - at) ? p.n : best), pts[0].n);
     }
     const px = x(at);
@@ -194,7 +217,7 @@ export function drawWorth(box, { points, goal, today, view }) {
       dotActual.setAttribute('visibility', 'visible');
       rows.push(['Net worth', money(actual), 'actual']);
     } else dotActual.setAttribute('visibility', 'hidden');
-    if (goalView && at >= dayNum(goal.start_date)) {
+    if (goal && at >= dayNum(goal.start_date) && at <= Math.max(dayNum(goal.target_date), tN)) {
       const plan = planAt(goal, at);
       dotPlan.setAttribute('cx', px);
       dotPlan.setAttribute('cy', y(plan));
@@ -234,7 +257,7 @@ export function drawWorth(box, { points, goal, today, view }) {
   // ---- the same numbers as a table (not shown; read by a screen reader)
   const table = el('table', { class: 'db-sr' },
     el('caption', { text: summary }),
-    el('tr', {}, el('th', { text: 'Date' }), el('th', { text: 'Net worth' }), goalView ? el('th', { text: 'Plan' }) : null));
+    el('tr', {}, el('th', { text: 'Date' }), el('th', { text: 'Net worth' }), goal ? el('th', { text: 'Plan' }) : null));
   const marks = new Set(xTicks(x0, x1, plotW, fontPx).map((t) => t.n));
   marks.add(lastActual.n);
   marks.add(x1);
@@ -244,7 +267,7 @@ export function drawWorth(box, { points, goal, today, view }) {
     table.append(el('tr', {},
       el('td', { text: fmt.date(asDate(n), { year: true }) }),
       el('td', { text: n <= lastActual.n && seen !== null ? money(seen) : '' }),
-      goalView ? el('td', { text: money(planAt(goal, n)) }) : null));
+      goal ? el('td', { text: money(planAt(goal, n)) }) : null));
   }
 
   box.append(svg, tip, table);

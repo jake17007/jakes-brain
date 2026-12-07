@@ -320,9 +320,9 @@
 .app-dashboard .db-goal-label { fill: var(--text); font-weight: 600; }
 .app-dashboard .db-line { fill: none; stroke: var(--s1); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .app-dashboard .db-end { fill: var(--s1); stroke: var(--card); stroke-width: 2; }
-/* The plan is a projection, not a measurement: dashed, in the quiet grey. */
-.app-dashboard .db-plan { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
-.app-dashboard .db-target { fill: var(--card); stroke: var(--muted); stroke-width: 2; }
+/* Goal and plan lines: red and dotted, on every chart. */
+.app-dashboard .db-plan { stroke: var(--red); stroke-width: 2.5; stroke-dasharray: 0.5 6.5; stroke-linecap: round; }
+.app-dashboard .db-target { fill: var(--card); stroke: var(--red); stroke-width: 2; }
 .app-dashboard .db-cross { stroke: var(--muted); stroke-width: 1; }
 
 .app-dashboard .db-tip {
@@ -342,7 +342,7 @@
 .app-dashboard .db-tip-value { font-weight: 600; font-variant-numeric: tabular-nums; }
 .app-dashboard .db-tip-label { color: var(--muted); }
 .app-dashboard .db-key { width: 14px; height: 0; border-top: 2.5px solid var(--s1); border-radius: 2px; }
-.app-dashboard .db-key.plan { border-top: 2.5px dotted var(--muted); }
+.app-dashboard .db-key.plan { border-top: 2.5px dotted var(--red); }
 
 .app-dashboard .db-sr {
   position: absolute;
