@@ -1,0 +1,316 @@
+// Dashboard app: one screen for the PC's monitor (it also works on the phone, stacked).
+//   the four pillars, big and bold
+//   Today        calories and protein against the Food goals
+//   Net worth    the figure, where it stands against the net-worth goal's plan line, and the chart
+//                (Goal view by default, or Year to date)
+//   Last 14 days one row each for workouts (which kind), reels posted and meditation
+// Everything comes from GET /api/dashboard (server/apps/dashboard.js) and refreshes every minute.
+// On a device where Finances is locked, the net-worth card says so instead of showing numbers.
+import * as kit from '../../kit.js';
+import { drawWorth, dayNum, planAt, money, compact } from './chart.js';
+
+const { api, el, fmt, navbar, store, nav } = kit;
+
+const PILLARS = [
+  'Physical and mental health',
+  'Supportive relationships',
+  'Clear personal goals',
+  'Daily habits that align with core values',
+];
+const DAYS = 14;
+const REFRESH_MS = 60_000;
+const VIEW_KEY = 'dashboard.worth.view';
+const UNLOCK_KEY = 'finances.unlock';   // the token the Finances app keeps for this tab
+
+// Chart colour slots (web/apps/dashboard/styles.css: --s1 … --s8). A workout's colour follows
+// what kind it is, never its position in the list, so a kind keeps its colour from week to week.
+const KIND_SLOTS = {
+  upper: 1, push: 1, chest: 1, lower: 2, legs: 2, leg: 2, pull: 5, back: 5, full: 6, total: 6,
+  cardio: 7, run: 7, ride: 7, swim: 7, core: 8, arms: 8, shoulders: 8,
+};
+const SPARE_SLOTS = [5, 6, 7, 8];
+const REELS_SLOT = 3;
+const MEDITATION_SLOT = 4;
+
+let s = null;
+
+export default {
+  mount(root) {
+    root.classList.add('full-bleed');
+    const clock = el('div', { class: 'db-clock', 'aria-hidden': 'true' });
+    const bar = navbar({ title: '', right: [clock] });
+    const els = {
+      bar, clock,
+      today: el('section', { class: 'db-card db-today', 'aria-label': 'Today' }),
+      worth: el('section', { class: 'db-card db-worth', 'aria-label': 'Net worth' }),
+      days: el('section', { class: 'db-card db-days', 'aria-label': `Last ${DAYS} days` }),
+      chart: null,
+    };
+    root.append(bar, el('div', { class: 'db' },
+      el('section', { class: 'db-pillars', 'aria-label': 'What matters' }, PILLARS.map((text) => el('h2', { class: 'db-pillar', text }))),
+      el('div', { class: 'db-main' }, els.today, els.worth),
+      els.days));
+    s = { els, data: null, seen: '', view: store.get(VIEW_KEY, 'goal') === 'ytd' ? 'ytd' : 'goal', listeners: [], timers: [], observer: null, loading: false };
+
+    for (const box of [els.today, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
+    tick();
+    load();
+    s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS));
+    listen(window, 'jakesdata:online', load);
+    listen(window, 'jakesdata:foreground', load);
+    listen(document, 'visibilitychange', () => { if (!document.hidden) load(); });
+    if (typeof ResizeObserver === 'function') {
+      s.observer = new ResizeObserver(() => { drawChart(); fitCells(); });
+      s.observer.observe(els.worth);
+      s.observer.observe(els.days);
+    }
+  },
+
+  unmount() {
+    if (!s) return;
+    for (const timer of s.timers) clearInterval(timer);
+    for (const [target, type, fn] of s.listeners) target.removeEventListener(type, fn);
+    if (s.observer) s.observer.disconnect();
+    s = null;
+  },
+};
+
+function listen(target, type, fn) {
+  target.addEventListener(type, fn);
+  s.listeners.push([target, type, fn]);
+}
+
+// The date in the nav bar and the time beside it; a new day reloads the numbers.
+function tick() {
+  if (!s) return;
+  const now = new Date();
+  s.els.bar.setTitle(fmt.date(now, { weekday: 'long', month: 'long', day: true, year: false }));
+  s.els.clock.textContent = fmt.time(now);
+  if (s.data && s.data.today !== fmt.dayKey(now)) load();
+}
+
+async function load() {
+  if (!s || s.loading) return;
+  s.loading = true;
+  const mine = s;
+  try {
+    let token = '';
+    try { token = sessionStorage.getItem(UNLOCK_KEY) || ''; } catch { /* private mode */ }
+    const data = await api(`/api/dashboard?days=${DAYS}&today=${fmt.dayKey()}`, { headers: token ? { 'X-Finances-Unlock': token } : {}, timeout: 20_000 });
+    if (s !== mine) return;
+    // The clock aside, nothing moves between most refreshes: redraw only when a number did.
+    const { generated_at: _ignored, ...rest } = data;
+    const seen = JSON.stringify(rest);
+    if (seen !== s.seen) {
+      s.seen = seen;
+      s.data = data;
+      render();
+    }
+  } catch (err) {
+    if (s === mine && !s.data) {
+      const text = err && err.status ? `Couldn't load: ${err.message}` : "Couldn't reach the PC";
+      for (const box of [s.els.today, s.els.worth, s.els.days]) box.replaceChildren(el('p', { class: 'db-note', text }));
+    }
+  } finally {
+    mine.loading = false;
+  }
+}
+
+function render() {
+  renderToday();
+  renderWorth();
+  renderDays();
+}
+
+const num = (value) => Math.round(value).toLocaleString('en-US');
+// A 'YYYY-MM-DD' as a local date (parsed bare it is UTC midnight, the evening before over here).
+const local = (key) => new Date(`${key}T12:00:00`);
+function ago(iso) {
+  const rel = fmt.relTime(iso);
+  if (rel === 'now') return 'just now';
+  return /^\d+[mhd]$/.test(rel) ? `${rel} ago` : rel;
+}
+const label = (text) => el('h3', { class: 'db-label', text });
+const note = (text) => el('p', { class: 'db-note', text });
+
+// ---------------------------------------------------------------- today
+
+function renderToday() {
+  const food = s.data.food;
+  const box = s.els.today;
+  if (!food || food.unavailable) {
+    box.replaceChildren(label('Today'), note('Food is not available right now.'));
+    return;
+  }
+  box.replaceChildren(label('Today'),
+    meter('Calories', food.calories, food.goals.calories, ''),
+    meter('Protein', food.protein, food.goals.protein, 'g'));
+}
+
+function meter(name, value, goal, unit) {
+  const tail = unit ? ` ${unit}` : '';
+  const hit = Boolean(goal) && value >= goal;
+  return el('div', { class: `db-meter${hit ? ' hit' : ''}` },
+    el('div', { class: 'db-meter-name', text: name }),
+    el('div', { class: 'db-meter-value' },
+      el('span', { class: 'db-num', text: num(value) }),
+      el('span', { class: 'db-of', text: goal ? `of ${num(goal)}${tail}` : tail.trim() })),
+    goal ? el('div', {
+      class: 'db-track', role: 'progressbar', 'aria-label': name, 'aria-valuemin': 0, 'aria-valuemax': goal, 'aria-valuenow': Math.min(value, goal),
+    }, el('div', { class: 'db-fill', style: { width: `${Math.min(1, value / goal) * 100}%` } })) : null,
+    goal ? el('div', { class: 'db-meter-note', text: hit ? 'Goal reached' : `${num(goal - value)}${tail} to go` }) : null);
+}
+
+// ---------------------------------------------------------------- net worth
+
+function renderWorth() {
+  const worth = s.data.networth;
+  const box = s.els.worth;
+  s.els.chart = null;
+  if (!worth || worth.unavailable) return box.replaceChildren(label('Net worth'), note('Finances is not available right now.'));
+  if (worth.empty) return box.replaceChildren(label('Net worth'), note('No accounts are connected in Finances yet.'));
+  if (worth.locked) {
+    return box.replaceChildren(label('Net worth'),
+      el('div', { class: 'db-locked' },
+        note('Finances is locked on this device.'),
+        el('button', { class: 'button', type: 'button', text: 'Open Finances', 'on:click': () => nav.go('#/finances') })));
+  }
+
+  const goal = worth.goal;
+  if (!goal) s.view = 'ytd';
+  const views = goal ? el('div', { class: 'db-seg', role: 'group', 'aria-label': 'Chart range' },
+    ...[['goal', 'Goal'], ['ytd', 'Year to date']].map(([id, text]) => el('button', {
+      type: 'button', class: s.view === id ? 'on' : '', 'aria-pressed': String(s.view === id), text,
+      'on:click': () => { if (s.view !== id) { s.view = id; store.set(VIEW_KEY, id); renderWorth(); } },
+    }))) : null;
+
+  const stats = [];
+  if (goal) {
+    const today = dayNum(s.data.today);
+    const left = dayNum(goal.target_date) - today;
+    const gap = worth.net_worth - planAt(goal, today);
+    stats.push(stat('Goal', `${compact(goal.target_value)} by ${fmt.date(local(goal.target_date), { year: true })}`));
+    if (left > 0) {
+      stats.push(stat('Against the plan', `${compact(Math.abs(gap))} ${gap < 0 ? 'behind' : 'ahead'}`));
+      stats.push(stat('Needed from here', `${compact((goal.target_value - worth.net_worth) / (left / 30.4375))} a month`));
+      stats.push(stat('Time left', `${num(left)} days`));
+    }
+  }
+  s.els.chart = el('div', { class: 'db-chart' });
+  box.replaceChildren(
+    el('div', { class: 'db-head' }, label('Net worth'), views),
+    el('div', { class: 'db-figures' },
+      el('div', { class: 'db-hero' },
+        el('div', { class: 'db-hero-num', text: money(worth.net_worth) }),
+        worth.as_of ? el('div', { class: 'db-updated', text: `Updated ${ago(worth.as_of)}` }) : null),
+      stats.length ? el('div', { class: 'db-stats' }, stats) : null),
+    s.els.chart);
+  drawChart();
+}
+
+const stat = (name, value) => el('div', { class: 'db-stat' }, el('div', { class: 'db-stat-name', text: name }), el('div', { class: 'db-stat-value', text: value }));
+
+function drawChart() {
+  if (!s || !s.els.chart || !s.data) return;
+  const worth = s.data.networth;
+  drawWorth(s.els.chart, { points: worth.points, goal: worth.goal, today: s.data.today, view: s.view });
+}
+
+// ---------------------------------------------------------------- last 14 days
+
+function slotOf(kind) {
+  const key = kind.toLowerCase().split(/[^a-z]+/).filter(Boolean)[0] || '';
+  if (KIND_SLOTS[key]) return KIND_SLOTS[key];
+  let hash = 0;
+  for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return SPARE_SLOTS[hash % SPARE_SLOTS.length];
+}
+const initials = (text) => text.split(/[^A-Za-z0-9]+/).filter(Boolean).map((word) => word[0].toUpperCase()).join('').slice(0, 3);
+const longDay = (date) => fmt.date(local(date), { weekday: 'short', month: 'short', day: true, year: false });
+
+function renderDays() {
+  const { dates, today, workouts, reels, meditation } = s.data;
+  const rows = [];
+
+  // Workouts: which kind, by colour and by name.
+  if (workouts && !workouts.unavailable) {
+    const legend = new Map();
+    const cells = dates.map((date) => {
+      const list = workouts.days[date] || [];
+      if (!list.length) return { state: 'off', title: `${longDay(date)}: no workout` };
+      const first = list[0];
+      const word = first.kind.split(/\s+/)[0];
+      legend.set(word.toLowerCase(), { text: word, slot: slotOf(first.kind) });
+      const more = list.length > 1 ? ` +${list.length - 1}` : '';
+      return {
+        state: 'on', slot: slotOf(first.kind), text: `${first.kind}${more}`, short: `${initials(first.kind)}${more}`,
+        title: `${longDay(date)}: ${list.map((w) => `${w.title}${w.minutes ? ` (${w.minutes} min)` : ''}`).join(', ')}`,
+      };
+    });
+    rows.push({ name: 'Workouts', cells, legend: [...legend.values()] });
+  } else rows.push({ name: 'Workouts', cells: dates.map(() => ({ state: 'unknown', title: 'Workout is not available right now' })), sub: 'Not available' });
+
+  // Reels: the tracker's record of what was posted. Days it has not looked at are unknown.
+  if (reels && !reels.unavailable) {
+    const cells = dates.map((date) => {
+      const count = reels.days[date] || 0;
+      if (count) return { state: 'on', slot: REELS_SLOT, text: count > 1 ? String(count) : '', short: count > 1 ? String(count) : '', title: `${longDay(date)}: ${count} reel${count === 1 ? '' : 's'} posted` };
+      if (reels.stale && (!reels.known_through || date > reels.known_through)) return { state: 'unknown', title: `${longDay(date)}: no data (the reels tracker has not checked Instagram since ${reels.known_through ? longDay(reels.known_through) : 'it was set up'})` };
+      return { state: 'off', title: `${longDay(date)}: nothing posted` };
+    });
+    rows.push({ name: 'Reels posted', cells, sub: reels.stale ? `No data since ${reels.known_through ? fmt.date(local(reels.known_through)) : 'setup'}` : '' });
+  } else rows.push({ name: 'Reels posted', cells: dates.map(() => ({ state: 'unknown', title: 'The reels tracker is not answering' })), sub: 'Tracker not answering' });
+
+  if (meditation && !meditation.unavailable) {
+    const cells = dates.map((date) => {
+      const day = meditation.days[date];
+      const minutes = day ? Math.round(day.seconds / 60) : 0;
+      if (!day || (!day.checked && day.seconds < 60)) return { state: 'off', title: `${longDay(date)}: no meditation` };
+      const text = minutes ? `${minutes} min` : '';
+      return { state: 'on', slot: MEDITATION_SLOT, text, short: minutes ? String(minutes) : '', title: `${longDay(date)}: meditated${minutes ? ` ${minutes} min` : ''}` };
+    });
+    rows.push({ name: 'Meditation', cells });
+  } else rows.push({ name: 'Meditation', cells: dates.map(() => ({ state: 'unknown', title: 'Meditation is not available right now' })), sub: 'Not available' });
+
+  // Each line is name | one cell per day | total; the header line carries the dates.
+  const line = (kind, name, cells, total) => el('div', { class: `db-row${kind}` },
+    name, el('div', { class: 'db-cells', style: `--n: ${dates.length}` }, cells), total);
+  const grid = el('div', { class: 'db-rows' });
+  grid.append(line(' db-rowhead', el('div', { class: 'db-rowname' }),
+    dates.map((date) => {
+      const d = local(date);
+      return el('div', { class: `db-dayhead${date === today ? ' today' : ''}` },
+        el('span', { class: 'db-dow', text: d.toLocaleString(undefined, { weekday: 'narrow' }) }),
+        el('span', { class: 'db-dom', text: String(d.getDate()) }));
+    }),
+    el('div', { class: 'db-rowtotal' })));
+  for (const row of rows) {
+    const known = row.cells.filter((c) => c.state !== 'unknown');
+    const done = known.filter((c) => c.state === 'on').length;
+    grid.append(line('',
+      el('div', { class: 'db-rowname' },
+        el('span', { text: row.name }),
+        row.legend && row.legend.length > 1 ? el('span', { class: 'db-legend' }, row.legend.map((k) => el('span', { class: 'db-legend-item' }, el('i', { class: `db-swatch s${k.slot}` }), k.text))) : null,
+        row.sub ? el('span', { class: 'db-rowsub', text: row.sub }) : null),
+      row.cells.map((cell) => el('div', { class: `db-cell ${cell.state}${cell.slot ? ` s${cell.slot}` : ''}`, title: cell.title, role: 'img', 'aria-label': cell.title },
+        cell.text ? el('span', { class: 'db-cell-text', dataset: { full: cell.text, short: cell.short || '' }, text: cell.text }) : null)),
+      el('div', { class: 'db-rowtotal' }, known.length
+        ? [el('b', { text: String(done) }), el('span', { text: ` of ${known.length}` })]
+        : el('span', { text: 'No data' }))));
+  }
+  s.els.days.replaceChildren(label(`Last ${dates.length} days`), grid);
+  fitCells();
+}
+
+// A cell shows the full name when it fits, else its initials, else nothing (the hover title
+// and the legend still say what it is). Never a clipped label.
+function fitCells() {
+  if (!s) return;
+  for (const text of s.els.days.querySelectorAll('.db-cell-text')) {
+    const room = text.parentElement.clientWidth - 4;
+    for (const candidate of [text.dataset.full, text.dataset.short, '']) {
+      text.textContent = candidate;
+      if (!candidate || text.scrollWidth <= room) break;
+    }
+  }
+}

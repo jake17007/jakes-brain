@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run ON THE PC. Installs the GNOME launcher entry for Jake's Brain for this user (no sudo):
 #   ~/.local/share/applications/jakes-data.desktop   (with <home> expanded)
+#   ~/.local/share/applications/jakes-dashboard.desktop   (the Dashboard, full screen)
 #   ~/.local/share/icons/hicolor/512x512/apps/jakes-data.png
 # then refreshes the desktop database and icon cache when those tools exist and says how to
 # pin it to the dash. Safe to re-run.
@@ -18,6 +19,7 @@ DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 APPS_DIR=$DATA_HOME/applications
 ICON_DIR=$DATA_HOME/icons/hicolor/512x512/apps
 SRC_DESKTOP=$HERE/jakes-data.desktop
+SRC_DASHBOARD=$HERE/jakes-dashboard.desktop
 SRC_ICON=$REPO/web/icons/icon-512.png
 DESKTOP_ID=jakes-data.desktop
 PRINT=0
@@ -54,7 +56,7 @@ render() {
     gsub(/<home>\/jakes-data-app\/deploy\/desktop\/open\.sh/, open)
     gsub(/<home>/, home)
     print
-  }' "$SRC_DESKTOP"
+  }' "${1:-$SRC_DESKTOP}"
 }
 
 if [ "$PRINT" = 1 ]; then
@@ -67,6 +69,11 @@ fi
 mkdir -p "$APPS_DIR" "$ICON_DIR"
 render > "$APPS_DIR/$DESKTOP_ID"
 chmod 644 "$APPS_DIR/$DESKTOP_ID"
+if [ -f "$SRC_DASHBOARD" ]; then
+  render "$SRC_DASHBOARD" > "$APPS_DIR/jakes-dashboard.desktop"
+  chmod 644 "$APPS_DIR/jakes-dashboard.desktop"
+  echo "wrote $APPS_DIR/jakes-dashboard.desktop"
+fi
 cp "$SRC_ICON" "$ICON_DIR/jakes-data.png"
 chmod 644 "$ICON_DIR/jakes-data.png"
 echo "wrote $APPS_DIR/$DESKTOP_ID"

@@ -6,6 +6,7 @@
     "jakegpt"
   ],
   "grid": [
+    "dashboard",
     "graph",
     "calendar",
     "tasks",
@@ -14,6 +15,7 @@
     "workout",
     "food",
     "habits",
+    "meditation",
     "goals",
     "finances",
     "weather",
@@ -113,6 +115,14 @@
     "finances": {
       "label": "Finances",
       "color": "#047857"
+    },
+    "dashboard": {
+      "label": "Dashboard",
+      "color": "#334155"
+    },
+    "meditation": {
+      "label": "Meditation",
+      "color": "#0f766e"
     }
   }
 }

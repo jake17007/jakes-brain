@@ -1,0 +1,242 @@
+/* Meditation app. Home: the length with − / +, presets, Start, the last 14 days and recent
+   sessions. Running: a large countdown, a thin progress bar and End Early. Done: the length
+   and a button back. Colours come from the core variables; the teal is the tile colour. */
+
+.app-meditation {
+  --med: #0f766e;        /* buttons: white text sits on it in both themes */
+  --med-mark: #0f766e;   /* dots and the progress bar */
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-meditation { --med-mark: #2bb3a3; }
+}
+
+/* ------------------------------------------------------------------ home: the length */
+
+.app-meditation .med-setup {
+  padding: 26px 14px 16px;
+  text-align: center;
+}
+
+.app-meditation .med-length {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.app-meditation .med-step {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--fill);
+  font-size: 28px;
+  font-weight: 300;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 3px;
+}
+.app-meditation .med-step:active { background: var(--track); opacity: 0.7; }
+.app-meditation .med-step:disabled { opacity: 0.3; cursor: default; }
+
+.app-meditation .med-minutes { min-width: 132px; }
+
+.app-meditation .med-num {
+  display: block;
+  font-size: 76px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-meditation .med-unit {
+  display: block;
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.app-meditation .med-presets {
+  justify-content: center;
+  margin-top: 20px;
+  padding: 0;
+}
+
+.app-meditation .med-presets .chip {
+  min-width: 50px;
+  min-height: 44px;
+  border-radius: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.app-meditation .med-presets .chip[aria-pressed="true"] { background: var(--med); color: #fff; }
+
+.app-meditation .med-go {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 20px;
+  border-radius: 14px;
+  background: var(--med);
+  color: #fff;
+  font-size: 19px;
+  font-weight: 600;
+}
+.app-meditation .med-go:active { opacity: 0.7; }
+
+/* ------------------------------------------------------------------ home: the last 14 days */
+
+.app-meditation .med-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-meditation .med-streak {
+  font-size: 13px;
+  color: var(--muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.app-meditation .med-strip {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  padding: 16px 8px 13px;
+}
+
+.app-meditation .med-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+/* A day without a session is a faint ring; a day with one is filled. */
+.app-meditation .med-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--hair);
+}
+
+.app-meditation .med-wd {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.app-meditation .med-day.today .med-dot { border-width: 2px; border-color: var(--med-mark); }
+.app-meditation .med-day.today .med-wd { color: var(--text); font-weight: 700; }
+.app-meditation .med-day.on .med-dot { background: var(--med-mark); border-color: var(--med-mark); }
+
+.app-meditation .med-recent li { border-bottom: 1px solid var(--hair); }
+.app-meditation .med-recent li:last-child { border-bottom: 0; }
+.app-meditation .med-recent .row { border-bottom: 0; }
+
+/* ------------------------------------------------------------------ running and done */
+
+.app-meditation .med-run,
+.app-meditation .med-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: min(17vh, 150px);
+}
+
+.app-meditation .med-clock {
+  font-size: 92px;
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-meditation .med-bar {
+  width: min(260px, 72%);
+  height: 4px;
+  margin-top: 30px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.app-meditation .med-bar-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 2px;
+  background: var(--med-mark);
+  transition: width 250ms linear;
+}
+
+.app-meditation .med-ends {
+  margin-top: 16px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.app-meditation .med-hint {
+  margin: 22px 0 0;
+  padding: 9px 16px;
+  border-radius: 18px;
+  background: var(--fill);
+  font-size: 15px;
+}
+
+.app-meditation .med-end {
+  width: auto;
+  min-width: 170px;
+  margin-top: 56px;
+  padding: 12px 28px;
+  color: var(--text);
+}
+
+.app-meditation .med-done-title {
+  font-size: 56px;
+  font-weight: 300;
+  line-height: 1.05;
+  letter-spacing: -1.5px;
+}
+
+.app-meditation .med-done-length {
+  margin-top: 10px;
+  font-size: 19px;
+  color: var(--muted);
+}
+
+.app-meditation .med-back {
+  width: min(260px, 72%);
+  margin-top: 56px;
+}
+
+.app-meditation .med-setup,
+.app-meditation .med-strip,
+.app-meditation .med-run,
+.app-meditation .med-done {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-meditation .med-bar-fill { transition: none; }
+}
+
+@media (hover: hover) {
+  .app-meditation .med-step:not(:disabled):hover { background: var(--track); }
+  .app-meditation .med-go:hover { opacity: 0.88; }
+}
+
+/* A phone on its side, or a short desktop window: keep the countdown and End Early on screen. */
+@media (max-height: 520px) {
+  .app-meditation .med-run,
+  .app-meditation .med-done { padding-top: 16px; }
+  .app-meditation .med-clock { font-size: 72px; }
+  .app-meditation .med-end,
+  .app-meditation .med-back { margin-top: 28px; }
+}

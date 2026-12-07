@@ -10,7 +10,11 @@ Categories=Utility;
 Keywords=jake;data;notes;tasks;calendar;graph;
 StartupWMClass=JakesData
 StartupNotify=false
-Actions=graph;notes;jakegpt;
+Actions=dashboard;graph;notes;jakegpt;
+
+[Desktop Action dashboard]
+Name=Dashboard (full screen)
+Exec=<home>/jakes-data-app/deploy/desktop/open.sh --fullscreen dashboard
 
 [Desktop Action graph]
 Name=Graph

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Dashboard
+Comment=Jake's Brain dashboard, full screen: today's food, workouts, reels, meditation and net worth
+Exec=<home>/jakes-data-app/deploy/desktop/open.sh --fullscreen dashboard
+Icon=jakes-data
+Terminal=false
+Categories=Utility;
+Keywords=jake;dashboard;net worth;habits;
+StartupWMClass=JakesDataFull
+StartupNotify=false

@@ -17,6 +17,7 @@ The first screen is a home screen: a grid of tiles plus a dock. Each tile is one
 
 | app | what it is |
 |---|---|
+| Dashboard | one screen for the PC's monitor: today's calories and protein, the last 14 days of workouts (by kind), reels posted and meditation, and net worth against the net-worth goal's plan line. `deploy/desktop/open.sh --fullscreen dashboard` (or the "Dashboard" launcher) shows it full screen |
 | Notes | title + body notes with autosave, search, pin, `#tags` and `[[links]]` |
 | Tasks | checklist (open / done), badge on the tile |
 | Groceries | shopping list grouped by aisle, check items into the cart, "Buy again" chips, badge on the tile |
@@ -27,6 +28,7 @@ The first screen is a home screen: a grid of tiles plus a dock. Each tile is one
 | JakeTube | YouTube feed of jvscholz, sentdex and Tina Huang (newest uploads, played in the app) |
 | JakeGPT | private ChatGPT on the PC's Ollama, streaming, conversations saved |
 | Habits | daily check-ins, streaks, 7-day strip |
+| Meditation | a timer with a bell when it starts and when it ends; the end still rings with the screen off (a lock-screen countdown and notification on the iPhone); finished sessions tick the Meditate habit |
 | Goals | long-term goals with a why, target date, milestones, check-ins and progress; Claude can check in for you |
 | Finances | net worth over time, cash, credit-card debt and crypto from SimpleFIN Bridge (Chase, Wells Fargo, Coinbase), with transactions; read-only |
 | Files | read-only browser of PC folders with previews |

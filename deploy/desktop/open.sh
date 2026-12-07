@@ -5,6 +5,8 @@
 #   deploy/desktop/open.sh graph           a route          -> http://localhost:4800/#/graph
 #   deploy/desktop/open.sh '#/notes/42'    a hash, a /path or a full http(s) URL also work
 #   deploy/desktop/open.sh --print [route] only print the command it would run (nothing opens)
+#   deploy/desktop/open.sh --fullscreen dashboard   the route full screen, for a monitor that
+#                                          just shows it (F11 leaves full screen)
 #
 # Works from a terminal inside the GNOME session and over ssh: when DISPLAY and
 # WAYLAND_DISPLAY are both unset it imports them (plus XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS,
@@ -28,6 +30,7 @@ PROFILE_DIR=${JAKESDATA_WINDOW_PROFILE:-$HOME/.config/jakes-data-app-window}
 WM_CLASS=JakesData
 WINDOW_SIZE=1280,860
 PRINT=0
+FULLSCREEN=0
 ROUTE=""
 
 usage() {
@@ -37,11 +40,19 @@ usage() {
 for arg in "$@"; do
   case "$arg" in
     --print|--dry-run|-n) PRINT=1 ;;
+    --fullscreen) FULLSCREEN=1 ;;
     -h|--help) usage; exit 0 ;;
     --) ;;
     *) ROUTE=$arg ;;
   esac
 done
+
+if [ "$FULLSCREEN" = 1 ]; then
+  # A window opened by a browser profile that is already running ignores --start-fullscreen,
+  # so the full-screen window has a profile (and a window class) of its own.
+  PROFILE_DIR=${JAKESDATA_FULLSCREEN_PROFILE:-$HOME/.config/jakes-data-fullscreen-window}
+  WM_CLASS=JakesDataFull
+fi
 
 # ---------------------------------------------------------------- url
 
@@ -163,6 +174,7 @@ fi
 
 if [ "$KIND" = chromium ]; then
   CMD=("$BROWSER" "--app=$URL" "--class=$WM_CLASS" "--user-data-dir=$PROFILE_DIR" "--window-size=$WINDOW_SIZE" --no-first-run --no-default-browser-check)
+  if [ "$FULLSCREEN" = 1 ]; then CMD+=(--start-fullscreen); fi
 else
   CMD=("$BROWSER" --new-window "$URL")
 fi
@@ -203,6 +215,11 @@ fi
 
 if [ -z "$ROUTE" ] && focus_existing; then
   exit 0
+fi
+
+# One full-screen window at a time: asking again replaces the one that is up.
+if [ "$FULLSCREEN" = 1 ] && [ "$KIND" = chromium ]; then
+  pkill -f -- "--user-data-dir=$PROFILE_DIR" 2>/dev/null && sleep 0.5 || true
 fi
 
 if [ "$KIND" = firefox ]; then

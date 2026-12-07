@@ -77,6 +77,8 @@ playback and photo/camera pickers enabled.
 | `habits` | Habits | #ff9f0a | daily habits, streaks, 7-day strip |
 | `goals` | Goals | #6d28d9 | long-term goals: why, area, target date, milestones, check-ins, progress |
 | `finances` | Finances | #047857 | net worth + chart, cash, credit-card debt, crypto, accounts and transactions from SimpleFIN Bridge (read-only) |
+| `dashboard` | Dashboard | #334155 | one read-only screen for the PC's monitor: today's food, 14 days of workouts / reels / meditation, net worth against its goal |
+| `meditation` | Meditation | #0f766e | a timer with a bell at the start and at the end (the end rings with the screen off) |
 | `files` | Files | #0a84ff | read-only browser of PC folders with image/video/text preview |
 | `weather` | Weather | #32ade6 | Open-Meteo forecast for a city set in Weather/Settings |
 | `server` | Server | #34c759 | the v1 Home screen: PC stats + one row per service |
@@ -553,6 +555,48 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   gateway); lock/unlock/connect routes are in its DENY list. Each account row shows when it was last updated.
 - Routes are listed in the header of `server/apps/finances.js`.
 
+### dashboard  (added 2026-12-06 — "a dashboard for my Linux machine")
+- Tile: id `dashboard`, label "Dashboard", colour #334155, glyph = three panels. First in the grid.
+- No tables. `GET /api/dashboard?days=14&today=YYYY-MM-DD` gathers everything from the other apps
+  (Food's day route, the workout table, the reels tracker, Meditation + the "Meditate" habit, Finances
+  and its linked goal over loopback). Shapes are in the header of `server/apps/dashboard.js`. A part
+  whose app is missing or down is `{ unavailable: true }` and the rest still answers.
+- Finances lock: the route passes the caller's `X-Finances-Unlock` token on, so net worth shows on a
+  phone only while Finances is unlocked there (else `{ locked: true }` and the card says so). The PC's
+  own screen is the one exception and is never asked for the PIN: a request counts as that only when
+  it comes from loopback, with `Sec-Fetch-Site: same-origin` and this server's own Host. The public
+  gateway forwards a fixed header list without Sec-Fetch-Site, and other devices are not loopback.
+- UI (`web/apps/dashboard/`, full-bleed): the four pillars in large bold type (the same four as the
+  Graph's Core 4 view); Today = calories and protein as meters against the Food goals; Net worth =
+  the figure, "against the plan" / "needed from here" / time left, and a chart with two views kept in
+  kit.store `dashboard.worth.view`: Goal (default; first balance → the goal's target date, the dashed
+  plan line from the goal's start value on its creation date to its target, and the net-worth line so
+  far) and Year to date (this year's net worth on its own scale); Last 14 days = one row each for
+  workouts (cell = the kind, e.g. "Upper B", coloured by its first word), reels posted and meditation
+  (minutes). A reels day the tracker has not looked at (its last successful look is over 36 hours old)
+  is drawn as an outline, "no data", never as "nothing posted".
+- At 1000×620 and up it is one screen with no scrolling, type scaled to the window; below that the
+  cards stack. Refreshes every minute and at midnight; redraws only when a number changed.
+- Chart colours are fixed slots (`--s1`…`--s8` in the app's styles.css, separate light and dark steps):
+  a workout kind keeps its colour from week to week; reels = slot 3, meditation = slot 4.
+
+### meditation  (added 2026-12-06 — "a ding when it starts and a ding when it's done")
+- Tile: id `meditation`, label "Meditation", colour #0f766e, glyph = lotus. Grid: right after Habits.
+- Table `meditation_sessions(id, date 'YYYY-MM-DD' /* local day of the start */, started_at, seconds
+  /* the length that counts: planned, or elapsed when ended early */, ended_early, habit_synced,
+  created_at, updated_at)` (migration `meditation-1`). A session is done once `started_at + seconds`
+  has passed, so it counts even if the phone was locked and the page never ran again.
+- Routes are listed in the header of `server/apps/meditation.js`. A done session of a minute or more
+  ticks the Habits habit whose name starts with "Meditat" for that day, through the Habits route on
+  loopback.
+- The bells: a soft bowl tone made with Web Audio. Start rings on the Start tap. End: in a browser it
+  is scheduled on the audio clock at Start, so it rings with the tab hidden or the monitor asleep; in
+  the iPhone app (1.5+) the page posts the same native `timer` message as the Workout rest timer
+  (`label: 'Meditation'`), so a notification dings at the end with the screen locked and the lock
+  screen shows the countdown.
+- UI: a duration (presets and one-minute steps, remembered), Start, a 14-day strip with the streak and
+  a short recent list; while running, a large countdown and End Early.
+
 ### connector  (added 2026-11-02 — "Claude should update my app like it updates Notion")
 - `server/apps/connector.js`: a remote MCP server (Streamable HTTP, stateless, JSON responses) on a
   second listener, 127.0.0.1:4801, answering `POST /mcp` for a signed-in client. Other paths go
@@ -607,6 +651,10 @@ launcher entry, so it behaves like an installed app.
     `~/.local/share/applications/`, the icon (`web/icons/icon-512.png`) to
     `~/.local/share/icons/hicolor/512x512/apps/jakes-data.png`, runs `update-desktop-database`
     and `gtk-update-icon-cache` when present, and prints how to pin it to the dash.
+  - `open.sh --fullscreen <route>` — the route full screen (`--start-fullscreen`) in its own browser
+    profile and window class `JakesDataFull`, because a window opened by an already-running profile
+    ignores that flag; asking again replaces the one that is up. `jakes-dashboard.desktop` is the
+    "Dashboard" launcher for it, installed by `install-desktop.sh` beside the main one.
   - Everything must be plain bash, no sudo.
 
 ### server / settings

@@ -1,0 +1,474 @@
+/* Dashboard: sized for the PC's monitor (one screen, no scrolling) and stacked on a phone.
+   Chart colours are the validated categorical slots, stepped separately for light and dark. */
+
+.app-dashboard {
+  --s1: #2a78d6;   /* blue    — upper-body workouts, the net-worth line, the meters */
+  --s2: #eb6834;   /* orange  — lower-body workouts */
+  --s3: #6250d6;   /* violet  — reels posted */
+  --s4: #1baf7a;   /* aqua    — meditation */
+  --s5: #e87ba4;
+  --s6: #008300;
+  --s7: #eda100;
+  --s8: #e34948;
+  --ink-on-s7: #0b0b0b;
+  --db-grid: rgba(60, 60, 67, 0.13);
+  --db-gap: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-dashboard {
+    --s1: #3987e5;
+    --s2: #d95926;
+    --s3: #9085e9;
+    --s4: #199e70;
+    --s5: #d55181;
+    --s6: #0ca30c;
+    --s7: #c98500;
+    --s8: #e66767;
+    --ink-on-s7: #ffffff;
+    --db-grid: rgba(235, 235, 245, 0.13);
+  }
+}
+
+.app-dashboard .db {
+  display: flex;
+  flex-direction: column;
+  gap: var(--db-gap);
+  padding: calc(var(--nav-h) + 14px) calc(16px + var(--sar)) calc(var(--sab) + 24px) calc(16px + var(--sal));
+}
+
+.app-dashboard .db-clock {
+  padding-right: 16px;
+  color: var(--muted);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ pillars */
+
+.app-dashboard .db-pillars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 18px;
+  padding: 6px 4px 10px;
+}
+
+.app-dashboard .db-pillar {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* ------------------------------------------------------------------ cards */
+
+.app-dashboard .db-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--db-gap);
+}
+
+.app-dashboard .db-card {
+  background: var(--card);
+  border-radius: 18px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.app-dashboard .db-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app-dashboard .db-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* ------------------------------------------------------------------ today */
+
+.app-dashboard .db-today {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.app-dashboard .db-meter-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.app-dashboard .db-meter-value {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.app-dashboard .db-num {
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.app-dashboard .db-of {
+  color: var(--muted);
+  font-size: 17px;
+}
+
+/* The track is the fill's own hue, lighter, so the bar reads as one thing. */
+.app-dashboard .db-track {
+  height: 10px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--s1) 18%, transparent);
+  overflow: hidden;
+}
+
+.app-dashboard .db-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--s1);
+}
+
+.app-dashboard .db-meter.hit .db-track { background: color-mix(in srgb, var(--green) 20%, transparent); }
+.app-dashboard .db-meter.hit .db-fill { background: var(--green); }
+
+.app-dashboard .db-meter-note {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* ------------------------------------------------------------------ net worth */
+
+.app-dashboard .db-worth {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.app-dashboard .db-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-dashboard .db-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--fill);
+}
+
+.app-dashboard .db-seg button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: var(--text);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.app-dashboard .db-seg button.on {
+  background: var(--card);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+.app-dashboard .db-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 36px;
+}
+
+.app-dashboard .db-hero-num {
+  font-size: 48px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.app-dashboard .db-updated {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.app-dashboard .db-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+  padding-bottom: 2px;
+}
+
+.app-dashboard .db-stat-name {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.app-dashboard .db-stat-value {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.app-dashboard .db-locked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.app-dashboard .db-chart {
+  position: relative;
+  height: 240px;
+  font-size: 12px;
+}
+
+.app-dashboard .db-svg {
+  display: block;
+  overflow: visible;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.app-dashboard .db-svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.app-dashboard .db-gridline { stroke: var(--db-grid); stroke-width: 1; }
+.app-dashboard .db-zero { stroke: var(--grey); stroke-width: 1; }
+.app-dashboard .db-today-line { stroke: var(--grey); stroke-width: 1; }
+.app-dashboard .db-tick { fill: var(--muted); font-variant-numeric: tabular-nums; }
+.app-dashboard .db-goal-label { fill: var(--text); font-weight: 600; }
+.app-dashboard .db-line { fill: none; stroke: var(--s1); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.app-dashboard .db-end { fill: var(--s1); stroke: var(--card); stroke-width: 2; }
+/* The plan is a projection, not a measurement: dashed, in the quiet grey. */
+.app-dashboard .db-plan { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
+.app-dashboard .db-target { fill: var(--card); stroke: var(--muted); stroke-width: 2; }
+.app-dashboard .db-cross { stroke: var(--muted); stroke-width: 1; }
+
+.app-dashboard .db-tip {
+  position: absolute;
+  z-index: 2;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--hair), 0 6px 18px rgba(0, 0, 0, 0.16);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.app-dashboard .db-tip-date { color: var(--muted); margin-bottom: 3px; }
+.app-dashboard .db-tip-row { display: flex; align-items: center; gap: 7px; }
+.app-dashboard .db-tip-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.app-dashboard .db-tip-label { color: var(--muted); }
+.app-dashboard .db-key { width: 14px; height: 0; border-top: 2.5px solid var(--s1); border-radius: 2px; }
+.app-dashboard .db-key.plan { border-top: 2.5px dotted var(--muted); }
+
+.app-dashboard .db-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ last 14 days */
+
+.app-dashboard .db-days { --cell-h: 30px; }
+
+.app-dashboard .db-rows { margin-top: 10px; }
+
+/* Phone: the row's name and total share a line above its cells. */
+.app-dashboard .db-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name total" "cells cells";
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-top: 14px;
+}
+
+.app-dashboard .db-row.db-rowhead { margin-top: 0; }
+.app-dashboard .db-rowhead .db-rowname, .app-dashboard .db-rowhead .db-rowtotal { display: none; }
+
+.app-dashboard .db-cells {
+  grid-area: cells;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+
+.app-dashboard .db-rowname {
+  grid-area: name;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.app-dashboard .db-rowtotal {
+  grid-area: total;
+  text-align: right;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.app-dashboard .db-rowtotal b { color: var(--text); font-size: 17px; }
+
+.app-dashboard .db-rowsub,
+.app-dashboard .db-legend {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.app-dashboard .db-legend { display: inline-flex; gap: 10px; }
+.app-dashboard .db-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.app-dashboard .db-swatch { width: 10px; height: 10px; border-radius: 3px; background: var(--s1); }
+
+.app-dashboard .db-dayhead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.app-dashboard .db-dom { font-size: 13px; font-variant-numeric: tabular-nums; }
+.app-dashboard .db-dayhead.today { color: var(--text); font-weight: 700; }
+
+.app-dashboard .db-cell {
+  height: var(--cell-h);
+  border-radius: 7px;
+  background: var(--track);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app-dashboard .db-cell.on { background: var(--s1); }
+/* No data is not the same as "didn't": an outline, no fill. */
+.app-dashboard .db-cell.unknown { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+
+.app-dashboard .db-swatch.s1 { background: var(--s1); }
+.app-dashboard .db-cell.s2, .app-dashboard .db-swatch.s2 { background: var(--s2); }
+.app-dashboard .db-cell.s3, .app-dashboard .db-swatch.s3 { background: var(--s3); }
+.app-dashboard .db-cell.s4, .app-dashboard .db-swatch.s4 { background: var(--s4); }
+.app-dashboard .db-cell.s5, .app-dashboard .db-swatch.s5 { background: var(--s5); }
+.app-dashboard .db-cell.s6, .app-dashboard .db-swatch.s6 { background: var(--s6); }
+.app-dashboard .db-cell.s7, .app-dashboard .db-swatch.s7 { background: var(--s7); color: var(--ink-on-s7); }
+.app-dashboard .db-cell.s8, .app-dashboard .db-swatch.s8 { background: var(--s8); }
+
+/* ------------------------------------------------------------------ the monitor: one screen, no scroll */
+
+@media (min-width: 1000px) and (min-height: 620px) {
+  .app-dashboard { --db-gap: clamp(12px, 1.15vw, 22px); }
+
+  .app-dashboard .db {
+    box-sizing: border-box;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: calc(var(--nav-h) + var(--db-gap)) clamp(20px, 2.2vw, 48px) clamp(16px, 1.6vw, 32px);
+    overflow: hidden;
+  }
+
+  .app-dashboard .db-clock { font-size: clamp(17px, 1.25vw, 24px); padding-right: clamp(20px, 2.2vw, 48px); }
+
+  .app-dashboard .db-pillars {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    padding: clamp(4px, 0.8vh, 14px) 0;
+  }
+
+  .app-dashboard .db-pillar {
+    padding: 0 clamp(14px, 1.6vw, 32px);
+    border-left: 1px solid var(--hair);
+    font-size: clamp(24px, 2.5vw, 50px);
+    line-height: 1.06;
+  }
+
+  .app-dashboard .db-pillar:first-child { padding-left: 0; border-left: 0; }
+
+  .app-dashboard .db-main {
+    display: grid;
+    grid-template-columns: minmax(270px, 0.82fr) minmax(0, 2.7fr);
+    min-height: 0;
+  }
+
+  .app-dashboard .db-card { border-radius: 22px; padding: clamp(16px, 1.45vw, 28px); }
+  .app-dashboard .db-label { font-size: clamp(14px, 1.05vw, 20px); }
+  .app-dashboard .db-note { font-size: clamp(15px, 1.05vw, 20px); }
+
+  .app-dashboard .db-today { gap: 0; justify-content: space-between; }
+  .app-dashboard .db-today .db-meter { margin-top: auto; margin-bottom: auto; }
+  .app-dashboard .db-meter-name { font-size: clamp(15px, 1.15vw, 22px); }
+  .app-dashboard .db-num { font-size: clamp(38px, 3.7vw, 76px); }
+  .app-dashboard .db-of { font-size: clamp(16px, 1.3vw, 26px); }
+  .app-dashboard .db-track { height: clamp(10px, 0.75vw, 14px); margin-top: clamp(8px, 0.8vw, 16px); }
+  .app-dashboard .db-meter-note { font-size: clamp(14px, 1vw, 19px); }
+
+  .app-dashboard .db-worth { min-height: 0; gap: clamp(6px, 0.7vw, 14px); }
+  .app-dashboard .db-seg button { font-size: clamp(14px, 0.95vw, 18px); min-height: clamp(32px, 2.3vw, 42px); padding: 0 clamp(12px, 1vw, 20px); }
+  .app-dashboard .db-figures { gap: 10px clamp(28px, 3.4vw, 72px); }
+  .app-dashboard .db-hero-num { font-size: clamp(48px, 5vw, 104px); }
+  .app-dashboard .db-updated { font-size: clamp(13px, 0.9vw, 17px); }
+  .app-dashboard .db-stats { gap: 8px clamp(22px, 2.4vw, 52px); padding-bottom: clamp(4px, 0.6vw, 12px); }
+  .app-dashboard .db-stat-name { font-size: clamp(13px, 0.9vw, 17px); }
+  .app-dashboard .db-stat-value { font-size: clamp(17px, 1.45vw, 30px); }
+  .app-dashboard .db-chart { flex: 1 1 0; height: auto; min-height: 120px; font-size: clamp(12px, 0.9vw, 17px); }
+  .app-dashboard .db-tip { font-size: clamp(13px, 0.9vw, 17px); }
+
+  /* The 14 days as a table: name | 14 cells | total. */
+  .app-dashboard .db-days { --cell-h: clamp(30px, 4.3vh, 54px); }
+  .app-dashboard .db-rows { margin-top: clamp(2px, 0.4vw, 8px); }
+
+  .app-dashboard .db-row,
+  .app-dashboard .db-row.db-rowhead {
+    grid-template-columns: clamp(150px, 15vw, 300px) minmax(0, 1fr) clamp(70px, 6.5vw, 130px);
+    grid-template-areas: "name cells total";
+    align-items: center;
+    gap: 0 clamp(8px, 0.8vw, 16px);
+    margin-top: clamp(6px, 0.9vh, 12px);
+  }
+
+  .app-dashboard .db-rowhead .db-rowname, .app-dashboard .db-rowhead .db-rowtotal { display: block; }
+  .app-dashboard .db-cells { gap: clamp(4px, 0.45vw, 8px); }
+
+  .app-dashboard .db-rowname {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 1px;
+    font-size: clamp(15px, 1.2vw, 24px);
+    line-height: 1.15;
+  }
+
+  .app-dashboard .db-rowtotal { font-size: clamp(14px, 1vw, 20px); }
+  .app-dashboard .db-rowtotal b { font-size: clamp(18px, 1.5vw, 30px); }
+  .app-dashboard .db-rowsub, .app-dashboard .db-legend { font-size: clamp(12px, 0.85vw, 16px); }
+  .app-dashboard .db-dayhead { flex-direction: row; justify-content: center; gap: 0.4em; font-size: clamp(12px, 0.9vw, 17px); }
+  .app-dashboard .db-dom { font-size: inherit; }
+  .app-dashboard .db-cell { border-radius: clamp(7px, 0.6vw, 12px); font-size: clamp(12px, 0.92vw, 18px); }
+}
