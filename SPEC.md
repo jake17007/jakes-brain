@@ -567,7 +567,11 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   it comes from loopback, with `Sec-Fetch-Site: same-origin` and this server's own Host. The public
   gateway forwards a fixed header list without Sec-Fetch-Site, and other devices are not loopback.
 - UI (`web/apps/dashboard/`, full-bleed): the four pillars in large bold type (the same four as the
-  Graph's Core 4 view); Today = calories and protein as meters against the Food goals; Net worth =
+  Graph's Core 4 view); Today = calories and protein as meters against the Food goals; Body = weight
+  and body fat, each with every reading as a faint dot, the smoothed trend as the line and the Body
+  plan as a dashed line, in two ranges kept in kit.store `dashboard.body.view`: 3 months (default; the
+  last 90 days and the next 30) and Plan (out to the plan's last waypoint, each waypoint labelled);
+  Net worth =
   the figure, "against the plan" / "needed from here" / time left, and a chart with two views kept in
   kit.store `dashboard.worth.view`: Goal (default; first balance → the goal's target date, the dashed
   plan line from the goal's start value on its creation date to its target, and the net-worth line so
@@ -579,6 +583,22 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   cards stack. Refreshes every minute and at midnight; redraws only when a number changed.
 - Chart colours are fixed slots (`--s1`…`--s8` in the app's styles.css, separate light and dark steps):
   a workout kind keeps its colour from week to week; reels = slot 3, meditation = slot 4.
+
+### body  (added 2026-12-06 — "line charts of my weight with some smoothing, and my body fat, with goal lines")
+- No tile of its own yet: its readings show on the Dashboard's Body card.
+- Tables (migration `body-1`): `body_measurements(id, taken_at, date, weight_kg, fat_pct, fat_kg, lean_kg,
+  muscle_kg, source 'withings'|'manual', ext_id UNIQUE, created_at)` and `body_state` (one row: last sync
+  attempt / success / error, and the plan as JSON).
+- Source: a Withings scale through the Withings API (measurements only). The OAuth application and its
+  tokens live in `DATA/body/withings.json` (mode 600), written by the setup and rewritten on every token
+  refresh (Withings rotates the refresh token, so nothing else may share it). Never in the database, a
+  route or the log. Pulled 25 s after start and every 3 hours; the first pull takes the whole history,
+  later ones what changed since. A reading can also be typed in (`POST /api/body/measurements`).
+- Trend: an exponential moving average with a 7-day time constant weighted by the time between
+  readings, so the hour of the weigh-in and one heavy evening barely move it.
+- Plan: `{ start: {date, weight_lb, fat_pct}, waypoints: [{date, weight_lb, fat_pct}], note }` set with
+  `PUT /api/body/plan`; the plan line runs straight from each mark to the next.
+- Routes are listed in the header of `server/apps/body.js`.
 
 ### meditation  (added 2026-12-06 — "a ding when it starts and a ding when it's done")
 - Tile: id `meditation`, label "Meditation", colour #0f766e, glyph = lotus. Grid: right after Habits.

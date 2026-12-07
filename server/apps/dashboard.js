@@ -1,12 +1,15 @@
 // Dashboard: one read-only screen, made for the PC's monitor. Today's calories and protein, the
-// last 14 days of workouts (by kind), reels posted and meditation, and net worth against the
-// net-worth goal. It owns no data: every number comes from another app.
+// smoothed weight and body fat against their plan, the last 14 days of workouts (by kind), reels
+// posted and meditation, and net worth against the net-worth goal. It owns no data: every number comes from another app.
 // Routes:
 //   GET /api/dashboard?days=14&today=YYYY-MM-DD
-//       -> { today, dates, generated_at, food, workouts, reels, meditation, networth }
+//       -> { today, dates, generated_at, food, body, workouts, reels, meditation, networth }
 //          days 7..31 (default 14); today defaults to the PC's local date; dates ascend to today
 //
 // food:       { calories, protein, goals: { calories, protein } }           (Food's day totals and goals)
+// body:       { connected, sync_error, latest, change, plan, points: [{ t, weight_lb, fat_pct, weight_trend_lb,
+//             fat_trend_pct }] }   the Body app's readings for the last 150 days with their smoothed trend,
+//             and its plan ({ start, waypoints }) for the plan lines; latest is null with no readings
 // workouts:   { days: { 'YYYY-MM-DD': [{ id, title, kind, minutes }] } }    kind = the title without its
 //             "Week 3 · " style prefix, e.g. "Upper B"
 // reels:      { days: { 'YYYY-MM-DD': <reels posted> }, checked_at, known_through, stale }
@@ -141,6 +144,19 @@ export default {
       return { days };
     }
 
+    // Readings for the chart (about five months back, so the three-month view starts with a settled trend).
+    async function body() {
+      const data = await local('/api/body?days=150');
+      return {
+        connected: data.connected,
+        sync_error: (data.sync && data.sync.last_error) || '',
+        latest: data.latest,
+        change: data.change,
+        plan: data.plan,
+        points: (data.points || []).map(({ t, weight_lb, fat_pct, weight_trend_lb, fat_trend_pct }) => ({ t, weight_lb, fat_pct, weight_trend_lb, fat_trend_pct })),
+      };
+    }
+
     async function networth(req) {
       const trusted = ownScreen(req) || req.headers['x-jakesdata-connector'] === '1';
       const headers = trusted ? { 'X-JakesData-Connector': '1' } : { 'X-Finances-Unlock': String(req.headers['x-finances-unlock'] || '') };
@@ -176,14 +192,15 @@ export default {
       const count = query.days === undefined || query.days === '' ? 14 : Number(query.days);
       if (!Number.isInteger(count) || count < 7 || count > 31) throw new HttpError(400, 'days must be 7..31');
       const dates = datesEnding(today, count);
-      const [f, w, p, m, n] = await Promise.all([
+      const [f, b, w, p, m, n] = await Promise.all([
         part('food', () => food(today)),
+        part('body', () => body()),
         part('workouts', () => workouts(dates)),
         part('reels', () => reels(dates)),
         part('meditation', () => meditation(dates, today)),
         part('net worth', () => networth(req)),
       ]);
-      return { today, dates, generated_at: new Date().toISOString(), food: f, workouts: w, reels: p, meditation: m, networth: n };
+      return { today, dates, generated_at: new Date().toISOString(), food: f, body: b, workouts: w, reels: p, meditation: m, networth: n };
     });
   },
 };

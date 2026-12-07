@@ -147,6 +147,59 @@
   font-size: 14px;
 }
 
+/* ------------------------------------------------------------------ body */
+
+.app-dashboard .db-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.app-dashboard .db-body-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+}
+
+.app-dashboard .db-body-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-dashboard .db-body-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+
+.app-dashboard .db-body-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.app-dashboard .db-body-value {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.app-dashboard .db-body-meta {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.app-dashboard .db-chart.db-chart-small { height: 150px; }
+.app-dashboard .db-raw circle { fill: var(--muted); opacity: 0.42; }
+.app-dashboard .db-plan-path { fill: none; stroke-linejoin: round; }
+.app-dashboard .db-key.raw { width: 6px; height: 6px; margin: 0 4px; border: 0; border-radius: 50%; background: var(--muted); opacity: 0.6; }
+
 /* ------------------------------------------------------------------ net worth */
 
 .app-dashboard .db-worth {
@@ -397,7 +450,8 @@
   .app-dashboard .db-clock { font-size: clamp(17px, 1.25vw, 24px); padding-right: clamp(20px, 2.2vw, 48px); }
 
   .app-dashboard .db-pillars {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* The last pillar is the long one: give it the room to stay on two lines like the others. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.4fr);
     gap: 0;
     padding: clamp(4px, 0.8vh, 14px) 0;
   }
@@ -405,7 +459,7 @@
   .app-dashboard .db-pillar {
     padding: 0 clamp(14px, 1.6vw, 32px);
     border-left: 1px solid var(--hair);
-    font-size: clamp(24px, 2.5vw, 50px);
+    font-size: clamp(24px, 2.4vw, 48px);
     line-height: 1.06;
   }
 
@@ -413,9 +467,16 @@
 
   .app-dashboard .db-main {
     display: grid;
-    grid-template-columns: minmax(270px, 0.82fr) minmax(0, 2.7fr);
+    grid-template-columns: minmax(230px, 0.74fr) minmax(0, 1.36fr) minmax(0, 1.9fr);
     min-height: 0;
   }
+
+  .app-dashboard .db-body { min-height: 0; gap: clamp(6px, 0.7vw, 14px); }
+  .app-dashboard .db-body-panel { flex: 1 1 0; }
+  .app-dashboard .db-body-name { font-size: clamp(15px, 1.15vw, 22px); }
+  .app-dashboard .db-body-value { font-size: clamp(24px, 2vw, 40px); }
+  .app-dashboard .db-body-meta { font-size: clamp(12px, 0.85vw, 16px); }
+  .app-dashboard .db-chart.db-chart-small { flex: 1 1 0; height: auto; min-height: 70px; font-size: clamp(11px, 0.78vw, 15px); }
 
   .app-dashboard .db-card { border-radius: 22px; padding: clamp(16px, 1.45vw, 28px); }
   .app-dashboard .db-label { font-size: clamp(14px, 1.05vw, 20px); }
@@ -424,19 +485,19 @@
   .app-dashboard .db-today { gap: 0; justify-content: space-between; }
   .app-dashboard .db-today .db-meter { margin-top: auto; margin-bottom: auto; }
   .app-dashboard .db-meter-name { font-size: clamp(15px, 1.15vw, 22px); }
-  .app-dashboard .db-num { font-size: clamp(38px, 3.7vw, 76px); }
+  .app-dashboard .db-num { font-size: clamp(34px, 3.2vw, 66px); }
   .app-dashboard .db-of { font-size: clamp(16px, 1.3vw, 26px); }
   .app-dashboard .db-track { height: clamp(10px, 0.75vw, 14px); margin-top: clamp(8px, 0.8vw, 16px); }
   .app-dashboard .db-meter-note { font-size: clamp(14px, 1vw, 19px); }
 
   .app-dashboard .db-worth { min-height: 0; gap: clamp(6px, 0.7vw, 14px); }
   .app-dashboard .db-seg button { font-size: clamp(14px, 0.95vw, 18px); min-height: clamp(32px, 2.3vw, 42px); padding: 0 clamp(12px, 1vw, 20px); }
-  .app-dashboard .db-figures { gap: 10px clamp(28px, 3.4vw, 72px); }
-  .app-dashboard .db-hero-num { font-size: clamp(48px, 5vw, 104px); }
+  .app-dashboard .db-figures { gap: 8px clamp(22px, 2.2vw, 48px); }
+  .app-dashboard .db-hero-num { font-size: clamp(48px, 4.2vw, 88px); }
   .app-dashboard .db-updated { font-size: clamp(13px, 0.9vw, 17px); }
-  .app-dashboard .db-stats { gap: 8px clamp(22px, 2.4vw, 52px); padding-bottom: clamp(4px, 0.6vw, 12px); }
+  .app-dashboard .db-stats { gap: 8px clamp(18px, 1.7vw, 36px); padding-bottom: clamp(4px, 0.6vw, 12px); }
   .app-dashboard .db-stat-name { font-size: clamp(13px, 0.9vw, 17px); }
-  .app-dashboard .db-stat-value { font-size: clamp(17px, 1.45vw, 30px); }
+  .app-dashboard .db-stat-value { font-size: clamp(16px, 1.2vw, 25px); }
   .app-dashboard .db-chart { flex: 1 1 0; height: auto; min-height: 120px; font-size: clamp(12px, 0.9vw, 17px); }
   .app-dashboard .db-tip { font-size: clamp(13px, 0.9vw, 17px); }
 

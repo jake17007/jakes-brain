@@ -10,7 +10,7 @@ import { el, fmt } from '../../kit.js';
 const NS = 'http://www.w3.org/2000/svg';
 const DAY = 86_400_000;
 
-function node(tag, attrs = {}, text) {
+export function node(tag, attrs = {}, text) {
   const n = document.createElementNS(NS, tag);
   for (const [key, value] of Object.entries(attrs)) if (value != null) n.setAttribute(key, String(value));
   if (text != null) n.textContent = text;
@@ -20,7 +20,7 @@ function node(tag, attrs = {}, text) {
 // Days since the epoch for a 'YYYY-MM-DD', and back.
 export const dayNum = (date) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY);
 export const dayKey = (n) => new Date(n * DAY).toISOString().slice(0, 10);
-const asDate = (n) => new Date(`${dayKey(n)}T12:00:00`);
+export const asDate = (n) => new Date(`${dayKey(n)}T12:00:00`);
 
 // The straight line from the goal's start to its target, read at day n.
 export function planAt(goal, n) {
@@ -45,13 +45,13 @@ export function compact(value) {
 }
 
 // 1, 2, 2.5 or 5 times a power of ten, at or above `raw`.
-function niceStep(raw) {
+export function niceStep(raw) {
   const power = 10 ** Math.floor(Math.log10(Math.max(raw, 1e-9)));
   const unit = raw / power;
   return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 2.5 ? 2.5 : unit <= 5 ? 5 : 10) * power;
 }
 
-function xTicks(x0, x1, plotW, fontPx) {
+export function xTicks(x0, x1, plotW, fontPx) {
   const room = Math.max(2, Math.floor(plotW / (fontPx * 7.5)));
   const months = [];
   const d = asDate(x0);

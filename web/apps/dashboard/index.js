@@ -1,6 +1,8 @@
 // Dashboard app: one screen for the PC's monitor (it also works on the phone, stacked).
 //   the four pillars, big and bold
 //   Today        calories and protein against the Food goals
+//   Body         weight and body fat: every reading, the smoothed trend and the plan line
+//                (3 months by default, or the whole plan)
 //   Net worth    the figure, where it stands against the net-worth goal's plan line, and the chart
 //                (Goal view by default, or Year to date)
 //   Last 14 days one row each for workouts (which kind), reels posted and meditation
@@ -8,6 +10,7 @@
 // On a device where Finances is locked, the net-worth card says so instead of showing numbers.
 import * as kit from '../../kit.js';
 import { drawWorth, dayNum, planAt, money, compact } from './chart.js';
+import { drawBody, dayFloat, planLine } from './body.js';
 
 const { api, el, fmt, navbar, store, nav } = kit;
 
@@ -20,6 +23,7 @@ const PILLARS = [
 const DAYS = 14;
 const REFRESH_MS = 60_000;
 const VIEW_KEY = 'dashboard.worth.view';
+const BODY_VIEW_KEY = 'dashboard.body.view';
 const UNLOCK_KEY = 'finances.unlock';   // the token the Finances app keeps for this tab
 
 // Chart colour slots (web/apps/dashboard/styles.css: --s1 … --s8). A workout's colour follows
@@ -42,17 +46,19 @@ export default {
     const els = {
       bar, clock,
       today: el('section', { class: 'db-card db-today', 'aria-label': 'Today' }),
+      body: el('section', { class: 'db-card db-body', 'aria-label': 'Body' }),
+      bodyCharts: [],
       worth: el('section', { class: 'db-card db-worth', 'aria-label': 'Net worth' }),
       days: el('section', { class: 'db-card db-days', 'aria-label': `Last ${DAYS} days` }),
       chart: null,
     };
     root.append(bar, el('div', { class: 'db' },
       el('section', { class: 'db-pillars', 'aria-label': 'What matters' }, PILLARS.map((text) => el('h2', { class: 'db-pillar', text }))),
-      el('div', { class: 'db-main' }, els.today, els.worth),
+      el('div', { class: 'db-main' }, els.today, els.body, els.worth),
       els.days));
-    s = { els, data: null, seen: '', view: store.get(VIEW_KEY, 'goal') === 'ytd' ? 'ytd' : 'goal', listeners: [], timers: [], observer: null, loading: false };
+    s = { els, data: null, seen: '', view: store.get(VIEW_KEY, 'goal') === 'ytd' ? 'ytd' : 'goal', bodyView: store.get(BODY_VIEW_KEY, 'recent') === 'plan' ? 'plan' : 'recent', listeners: [], timers: [], observer: null, loading: false };
 
-    for (const box of [els.today, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
+    for (const box of [els.today, els.body, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
     tick();
     load();
     s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS));
@@ -60,8 +66,9 @@ export default {
     listen(window, 'jakesdata:foreground', load);
     listen(document, 'visibilitychange', () => { if (!document.hidden) load(); });
     if (typeof ResizeObserver === 'function') {
-      s.observer = new ResizeObserver(() => { drawChart(); fitCells(); });
+      s.observer = new ResizeObserver(() => { drawChart(); drawBodyCharts(); fitCells(); });
       s.observer.observe(els.worth);
+      s.observer.observe(els.body);
       s.observer.observe(els.days);
     }
   },
@@ -109,7 +116,7 @@ async function load() {
   } catch (err) {
     if (s === mine && !s.data) {
       const text = err && err.status ? `Couldn't load: ${err.message}` : "Couldn't reach the PC";
-      for (const box of [s.els.today, s.els.worth, s.els.days]) box.replaceChildren(el('p', { class: 'db-note', text }));
+      for (const box of [s.els.today, s.els.body, s.els.worth, s.els.days]) box.replaceChildren(el('p', { class: 'db-note', text }));
     }
   } finally {
     mine.loading = false;
@@ -118,6 +125,7 @@ async function load() {
 
 function render() {
   renderToday();
+  renderBody();
   renderWorth();
   renderDays();
 }
@@ -159,6 +167,59 @@ function meter(name, value, goal, unit) {
       class: 'db-track', role: 'progressbar', 'aria-label': name, 'aria-valuemin': 0, 'aria-valuemax': goal, 'aria-valuenow': Math.min(value, goal),
     }, el('div', { class: 'db-fill', style: { width: `${Math.min(1, value / goal) * 100}%` } })) : null,
     goal ? el('div', { class: 'db-meter-note', text: hit ? 'Goal reached' : `${num(goal - value)}${tail} to go` }) : null);
+}
+
+// ---------------------------------------------------------------- body
+
+const signed = (value, unit) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)}${unit}`;
+
+function renderBody() {
+  const body = s.data.body;
+  const box = s.els.body;
+  s.els.bodyCharts = [];
+  if (!body || body.unavailable) return box.replaceChildren(label('Body'), note('Body is not available right now.'));
+  if (!body.latest) {
+    return box.replaceChildren(label('Body'),
+      note(body.connected ? body.sync_error || 'Waiting for the first readings from the scale.' : 'No scale is connected yet.'));
+  }
+  const today = dayNum(s.data.today);
+  const views = el('div', { class: 'db-seg', role: 'group', 'aria-label': 'Chart range' },
+    ...[['recent', '3 months'], ['plan', 'Plan']].map(([id, text]) => el('button', {
+      type: 'button', class: s.bodyView === id ? 'on' : '', 'aria-pressed': String(s.bodyView === id), text,
+      'on:click': () => { if (s.bodyView !== id) { s.bodyView = id; store.set(BODY_VIEW_KEY, id); renderBody(); } },
+    })));
+  const panels = [
+    { name: 'Weight', raw: 'weight_lb', trend: 'weight_trend_lb', unit: ' lb', format: (v) => `${v.toFixed(1)} lb` },
+    { name: 'Body fat', raw: 'fat_pct', trend: 'fat_trend_pct', unit: '%', format: (v) => `${v.toFixed(1)}%` },
+  ].map((panel) => {
+    const line = planLine(body.plan, panel.raw);
+    const next = line.slice(1).find((mark) => mark.n >= today);
+    const change = body.change ? body.change[panel.raw] : null;
+    const value = body.latest[panel.trend];
+    const chart = el('div', { class: 'db-chart db-chart-small' });
+    const series = body.points
+      .filter((p) => p[panel.raw] !== null || p[panel.trend] !== null)
+      .map((p) => ({ n: dayFloat(p.t), t: p.t, raw: p[panel.raw], trend: p[panel.trend] }));
+    s.els.bodyCharts.push({ chart, series, line, format: panel.format, name: panel.name });
+    return el('div', { class: 'db-body-panel' },
+      el('div', { class: 'db-body-head' },
+        el('div', { class: 'db-body-title' },
+          el('span', { class: 'db-body-name', text: panel.name }),
+          el('span', { class: 'db-body-value', text: value === null ? '—' : panel.format(value) })),
+        el('div', { class: 'db-body-meta' },
+          change === null || change === undefined ? null : el('div', { text: `${signed(change, panel.unit)} in 30 days` }),
+          next ? el('div', { text: `Plan: ${panel.format(next.v).replace('.0', '')} by ${fmt.date(local(next.date))}` }) : null)),
+      chart);
+  });
+  box.replaceChildren(el('div', { class: 'db-head' }, label('Body'), views), ...panels);
+  drawBodyCharts();
+}
+
+function drawBodyCharts() {
+  if (!s || !s.data) return;
+  for (const { chart, series, line, format, name } of s.els.bodyCharts) {
+    drawBody(chart, { series, line, today: s.data.today, view: s.bodyView, format, name });
+  }
 }
 
 // ---------------------------------------------------------------- net worth
