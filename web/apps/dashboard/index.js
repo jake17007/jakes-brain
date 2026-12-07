@@ -4,7 +4,8 @@
 //   Body         weight and body fat: every reading, the smoothed trend and the plan line to the goal
 //   Net worth    the figure, where it stands against the net-worth goal's plan line, and the chart
 //   The charts walk through their ranges by themselves, longest first: Goal (everything, out to
-//   the goal date), 1 year, 1 month. A click on a range holds it for a while.
+//   the goal date), 1 year, 1 month. A small ring beside the range buttons fills up until the next
+//   change. A click on a range holds it for a while.
 //   Last 14 days one row each for workouts (which kind), reels posted and meditation
 // Everything comes from GET /api/dashboard (server/apps/dashboard.js) and refreshes every minute.
 // On a device where Finances is locked, the net-worth card says so instead of showing numbers.
@@ -59,14 +60,14 @@ export default {
       el('section', { class: 'db-pillars', 'aria-label': 'What matters' }, PILLARS.map((text) => el('h2', { class: 'db-pillar', text }))),
       el('div', { class: 'db-main' }, els.today, els.body, els.worth),
       els.days));
-    s = { els, data: null, seen: '', range: 'goal', holdUntil: 0, listeners: [], timers: [], observer: null, loading: false };
+    s = { els, data: null, seen: '', range: 'goal', cycleStart: Date.now(), nextAt: Date.now() + CYCLE_MS, listeners: [], timers: [], observer: null, loading: false };
 
     for (const box of [els.today, els.body, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
     tick();
     load();
-    s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS), setInterval(cycle, CYCLE_MS));
+    s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS), setInterval(cycle, 200));
     for (const card of [els.body, els.worth]) {
-      listen(card, 'pointermove', () => { s.holdUntil = Math.max(s.holdUntil, Date.now() + HOLD_AFTER_HOVER_MS); });
+      listen(card, 'pointermove', () => hold(HOLD_AFTER_HOVER_MS));
     }
     listen(window, 'jakesdata:online', load);
     listen(window, 'jakesdata:foreground', load);
@@ -131,11 +132,66 @@ async function load() {
 
 // ---------------------------------------------------------------- chart ranges
 
-// Next range, longest to shortest and round again, unless someone is reading or picked one.
+// The walk: when the time is up, the next range (longest to shortest and round again). The ring
+// beside each set of range buttons fills up over the wait, so the change never comes as a surprise.
+const RING_R = 7;
+const RING_LENGTH = 2 * Math.PI * RING_R;
+
 function cycle() {
-  if (!s || !s.data || document.hidden || Date.now() < s.holdUntil) return;
-  const at = RANGES.findIndex(([id]) => id === s.range);
-  setRange(RANGES[(at + 1) % RANGES.length][0]);
+  if (!s || !s.data) return;
+  const now = Date.now();
+  if (now >= s.nextAt && !document.hidden) {
+    const at = RANGES.findIndex(([id]) => id === s.range);
+    setRange(RANGES[(at + 1) % RANGES.length][0]);
+    s.cycleStart = now;
+    s.nextAt = now + CYCLE_MS;
+  }
+  drawRings();
+}
+
+// Someone picked a range or is reading a chart: start the wait again, at least this long.
+function hold(ms) {
+  const now = Date.now();
+  s.cycleStart = now;
+  s.nextAt = Math.max(s.nextAt, now + ms);
+  drawRings();
+}
+
+function ringOffset() {
+  const total = Math.max(1, s.nextAt - s.cycleStart);
+  const done = Math.max(0, Math.min(1, (Date.now() - s.cycleStart) / total));
+  return RING_LENGTH * (1 - done);
+}
+
+function drawRings() {
+  const offset = ringOffset().toFixed(2);
+  const left = Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000));
+  for (const ring of s.els.body.parentElement.querySelectorAll('.db-ring')) {
+    ring.querySelector('.db-ring-arc').setAttribute('stroke-dashoffset', offset);
+    ring.querySelector('title').textContent = `Next range in ${left} s`;
+  }
+}
+
+function ring() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 18 18');
+  svg.setAttribute('class', 'db-ring');
+  const title = document.createElementNS(NS, 'title');
+  svg.append(title);
+  for (const name of ['db-ring-track', 'db-ring-arc']) {
+    const circle = document.createElementNS(NS, 'circle');
+    circle.setAttribute('cx', '9');
+    circle.setAttribute('cy', '9');
+    circle.setAttribute('r', String(RING_R));
+    circle.setAttribute('class', name);
+    if (name === 'db-ring-arc') {
+      circle.setAttribute('stroke-dasharray', RING_LENGTH.toFixed(2));
+      circle.setAttribute('stroke-dashoffset', ringOffset().toFixed(2));
+    }
+    svg.append(circle);
+  }
+  return svg;
 }
 
 function setRange(id) {
@@ -150,11 +206,12 @@ function setRange(id) {
 }
 
 function rangeButtons() {
-  return el('div', { class: 'db-seg', role: 'group', 'aria-label': 'Chart range' },
-    ...RANGES.map(([id, text]) => el('button', {
-      type: 'button', class: s.range === id ? 'on' : '', 'aria-pressed': String(s.range === id), text, dataset: { range: id },
-      'on:click': () => { s.holdUntil = Date.now() + HOLD_AFTER_CLICK_MS; setRange(id); },
-    })));
+  return el('div', { class: 'db-range' }, ring(),
+    el('div', { class: 'db-seg', role: 'group', 'aria-label': 'Chart range' },
+      ...RANGES.map(([id, text]) => el('button', {
+        type: 'button', class: s.range === id ? 'on' : '', 'aria-pressed': String(s.range === id), text, dataset: { range: id },
+        'on:click': () => { setRange(id); s.nextAt = 0; hold(HOLD_AFTER_CLICK_MS); },
+      }))));
 }
 
 function render() {

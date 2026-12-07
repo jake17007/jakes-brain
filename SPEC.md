@@ -578,8 +578,9 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   (minutes). A reels day the tracker has not looked at (its last successful look is over 36 hours old)
   is drawn as an outline, "no data", never as "nothing posted".
 - Chart ranges: Goal (everything there is, out to the goal date), 1 year, 1 month. On an untouched
-  screen every chart walks through them together, longest first, 15 s each. Clicking a range holds it
-  for two minutes; moving the pointer over a chart card pauses the walk for 30 s. Nothing is stored.
+  screen every chart walks through them together, longest first, 15 s each, and a small ring beside
+  the range buttons fills up until the next change. Clicking a range holds it for two minutes; moving
+  the pointer over a chart card restarts the wait at 30 s. Nothing is stored.
 - At 1000×620 and up it is one screen with no scrolling, type scaled to the window; below that the
   cards stack. Refreshes every minute and at midnight; redraws only when a number changed.
 - Chart colours are fixed slots (`--s1`…`--s8` in the app's styles.css, separate light and dark steps):

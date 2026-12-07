@@ -215,6 +215,24 @@
   gap: 12px;
 }
 
+.app-dashboard .db-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The ring fills up until the charts move on to the next range. */
+.app-dashboard .db-ring {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  transform: rotate(-90deg);
+}
+
+.app-dashboard .db-ring circle { fill: none; stroke-width: 2.5; }
+.app-dashboard .db-ring-track { stroke: var(--track); }
+.app-dashboard .db-ring-arc { stroke: var(--muted); stroke-linecap: round; transition: stroke-dashoffset 0.2s linear; }
+
 .app-dashboard .db-seg {
   display: inline-flex;
   padding: 2px;
@@ -491,6 +509,8 @@
   .app-dashboard .db-meter-note { font-size: clamp(14px, 1vw, 19px); }
 
   .app-dashboard .db-worth { min-height: 0; gap: clamp(6px, 0.7vw, 14px); }
+  .app-dashboard .db-range { gap: clamp(10px, 0.8vw, 16px); }
+  .app-dashboard .db-ring { width: clamp(18px, 1.35vw, 26px); height: clamp(18px, 1.35vw, 26px); }
   .app-dashboard .db-seg button { font-size: clamp(14px, 0.95vw, 18px); min-height: clamp(32px, 2.3vw, 42px); padding: 0 clamp(12px, 1vw, 20px); }
   .app-dashboard .db-figures { gap: 8px clamp(22px, 2.2vw, 48px); }
   .app-dashboard .db-hero-num { font-size: clamp(48px, 4.2vw, 88px); }
