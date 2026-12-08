@@ -607,7 +607,7 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
 ### voice  (added 2026-12-07 — "a little convo area on the dashboard")
 - No tile. `server/apps/voice.js` keeps what the "Hey Claude" voice assistant (a separate program on
   the Mac) heard, the tasks it is working on and what it said: tables `voice_turns` and `voice_state`
-  (migration `voice-1`). The assistant writes with `PUT /api/voice/state` and `PUT /api/voice/turns/:id`;
+  (migration `voice-assistant-1`; `voice-1` belonged to the removed Voice Memos app). The assistant writes with `PUT /api/voice/state` and `PUT /api/voice/turns/:id`;
   routes and shapes are in the module header.
 - The Dashboard's "Hey Claude" card (beside Last 14 days) reads `GET /api/voice` every 2 s: a state
   line (Ready / Listening / Working on it), then the last few turns, newest at the bottom: what was

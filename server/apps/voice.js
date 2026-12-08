@@ -26,7 +26,9 @@ export default {
   id: 'voice',
   migrations: [
     {
-      id: 'voice-1',
+      // Not voice-1: the old Voice Memos app (removed 2026-11-19) used that id, so databases that
+      // ever ran it would skip this migration.
+      id: 'voice-assistant-1',
       sql: `
         CREATE TABLE IF NOT EXISTS voice_turns (
           id         TEXT PRIMARY KEY,
