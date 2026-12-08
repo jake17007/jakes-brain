@@ -604,6 +604,15 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   `PUT /api/body/plan`; the plan line runs straight from each mark to the next.
 - Routes are listed in the header of `server/apps/body.js`.
 
+### voice  (added 2026-12-07 — "a little convo area on the dashboard")
+- No tile. `server/apps/voice.js` keeps what the "Hey Claude" voice assistant (a separate program on
+  the Mac) heard, the tasks it is working on and what it said: tables `voice_turns` and `voice_state`
+  (migration `voice-1`). The assistant writes with `PUT /api/voice/state` and `PUT /api/voice/turns/:id`;
+  routes and shapes are in the module header.
+- The Dashboard's "Hey Claude" card (beside Last 14 days) reads `GET /api/voice` every 2 s: a state
+  line (Ready / Listening / Working on it), then the last few turns, newest at the bottom: what was
+  heard, each task with a turning ring while it runs and a tick when done, and the reply.
+
 ### meditation  (added 2026-12-06 — "a ding when it starts and a ding when it's done")
 - Tile: id `meditation`, label "Meditation", colour #0f766e, glyph = lotus. Grid: right after Habits.
 - Table `meditation_sessions(id, date 'YYYY-MM-DD' /* local day of the start */, started_at, seconds

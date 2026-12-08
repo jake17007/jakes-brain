@@ -7,6 +7,8 @@
 //   the goal date), 1 year, 1 month. A small ring beside the range buttons fills up until the next
 //   change. A click on a range holds it for a while.
 //   Last 14 days one row each for workouts (which kind), reels posted and meditation
+//   Hey Claude   the voice assistant's conversation as it happens: what it heard, what it is doing
+//                ("Adding to the food log") and what it said; read from /api/voice every 2 s
 // Everything comes from GET /api/dashboard (server/apps/dashboard.js) and refreshes every minute.
 // On a device where Finances is locked, the net-worth card says so instead of showing numbers.
 import * as kit from '../../kit.js';
@@ -23,6 +25,8 @@ const PILLARS = [
 ];
 const DAYS = 14;
 const REFRESH_MS = 60_000;
+const VOICE_MS = 2000;
+const VOICE_TURNS = 4;
 // The chart ranges, longest first, and how long each one stays up on an untouched screen.
 const RANGES = [['goal', 'Goal'], ['year', '1 year'], ['month', '1 month']];
 const CYCLE_MS = 15_000;
@@ -54,17 +58,20 @@ export default {
       bodyCharts: [],
       worth: el('section', { class: 'db-card db-worth', 'aria-label': 'Net worth' }),
       days: el('section', { class: 'db-card db-days', 'aria-label': `Last ${DAYS} days` }),
+      voice: el('section', { class: 'db-card db-voice', 'aria-label': 'Hey Claude' }),
       chart: null,
     };
     root.append(bar, el('div', { class: 'db' },
       el('section', { class: 'db-pillars', 'aria-label': 'What matters' }, PILLARS.map((text) => el('h2', { class: 'db-pillar', text }))),
       el('div', { class: 'db-main' }, els.today, els.body, els.worth),
-      els.days));
-    s = { els, data: null, seen: '', range: 'goal', cycleStart: Date.now(), nextAt: Date.now() + CYCLE_MS, listeners: [], timers: [], observer: null, loading: false };
+      el('div', { class: 'db-bottom' }, els.days, els.voice)));
+    s = { els, data: null, seen: '', range: 'goal', cycleStart: Date.now(), nextAt: Date.now() + CYCLE_MS, listeners: [], timers: [], observer: null, loading: false, voiceSeen: null };
 
     for (const box of [els.today, els.body, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
     tick();
     load();
+    loadVoice();
+    s.timers.push(setInterval(loadVoice, VOICE_MS));
     s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS), setInterval(cycle, 200));
     for (const card of [els.body, els.worth]) {
       listen(card, 'pointermove', () => hold(HOLD_AFTER_HOVER_MS));
@@ -128,6 +135,47 @@ async function load() {
   } finally {
     mine.loading = false;
   }
+}
+
+// ---------------------------------------------------------------- hey claude
+
+const VOICE_STATES = { listening: 'Listening', thinking: 'Working on it', speaking: 'Speaking', followup: 'Listening for your answer', idle: 'Ready', off: 'Off' };
+
+async function loadVoice() {
+  if (!s || document.hidden) return;
+  const mine = s;
+  let voice;
+  try {
+    voice = await api(`/api/voice?limit=${VOICE_TURNS}`, { timeout: 5000 });
+  } catch (err) {
+    voice = { missing: true };
+  }
+  if (s !== mine) return;
+  const seen = JSON.stringify(voice);
+  if (seen === s.voiceSeen) return;
+  s.voiceSeen = seen;
+  renderVoice(voice);
+}
+
+function renderVoice(voice) {
+  const box = s.els.voice;
+  if (voice.missing) return box.replaceChildren(label('Hey Claude'), note('The voice assistant is not reporting in.'));
+  const live = ['listening', 'thinking', 'speaking', 'followup'].includes(voice.state);
+  const head = el('div', { class: 'db-head' }, label('Hey Claude'),
+    el('div', { class: `db-voice-state${live ? ' live' : ''}${voice.state === 'off' ? ' off' : ''}` },
+      el('i', { class: 'db-voice-dot' }), VOICE_STATES[voice.state] || 'Ready'));
+  if (!voice.turns.length) {
+    return box.replaceChildren(head, el('div', { class: 'db-voice-log' }, note('Say "Hey Claude" and what you want. It shows up here.')));
+  }
+  const log = el('div', { class: 'db-voice-log' }, voice.turns.map((turn) => el('div', { class: `db-turn ${turn.status}` },
+    turn.heard ? el('p', { class: 'db-turn-you' }, el('b', { text: 'You' }), turn.heard) : null,
+    turn.tasks.map((task) => el('p', { class: `db-turn-task${task.done ? ' done' : ''}` },
+      el('i', { class: 'db-task-mark', 'aria-hidden': 'true' }), task.label, el('span', { class: 'db-sr', text: task.done ? ' (done)' : ' (in progress)' }))),
+    turn.said ? el('p', { class: 'db-turn-claude' }, el('b', { text: 'Claude' }), turn.said)
+      : turn.status === 'working' ? el('p', { class: 'db-turn-claude pending' }, el('b', { text: 'Claude' }), '…') : null,
+    turn.status === 'cancelled' ? el('p', { class: 'db-turn-note', text: 'Cancelled' }) : null,
+    turn.status === 'error' && !turn.said ? el('p', { class: 'db-turn-note', text: 'Something went wrong' }) : null)));
+  box.replaceChildren(head, log);
 }
 
 // ---------------------------------------------------------------- chart ranges
