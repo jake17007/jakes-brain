@@ -577,8 +577,9 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   workouts (cell = the kind, e.g. "Upper B", coloured by its first word), reels posted and meditation
   (minutes). A reels day the tracker has not looked at (its last successful look is over 36 hours old)
   is drawn as an outline, "no data", never as "nothing posted".
-- Money is hidden by default: while the setting `dashboard.hide_money` is not false, the net-worth
-  figure, its stats and its chart are blurred past reading. The card's Show / Hide button flips the
+- Money is hidden by default: while the setting `dashboard.hide_money` is not false, the route sends
+  no net-worth data at all and the card shows the same fixed placeholders and an empty chart box,
+  so nothing (length, sign, shape) can be inferred. The card's Show / Hide button flips the
   setting (so does `PATCH /api/settings`), and it stays that way until flipped back.
 - Goal and plan lines are red and dotted on every chart, and are drawn in every range (the net-worth
   scale always reaches up to its goal line).

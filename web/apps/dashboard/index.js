@@ -363,6 +363,18 @@ function renderWorth() {
   s.els.chart = null;
   if (!worth || worth.unavailable) return box.replaceChildren(label('Net worth'), note('Finances is not available right now.'));
   if (worth.empty) return box.replaceChildren(label('Net worth'), note('No accounts are connected in Finances yet.'));
+  if (worth.hidden) {
+    // Hidden: the numbers never reached this page. Every placeholder is the same fixed shape, so
+    // nothing about their size, sign or direction can be read off the screen.
+    box.classList.remove('db-money-hidden');
+    const dots = (name) => stat(name, '••••••');
+    return box.replaceChildren(
+      el('div', { class: 'db-head' }, el('div', { class: 'db-head-left' }, label('Net worth'), revealButton(true))),
+      el('div', { class: 'db-figures' },
+        el('div', { class: 'db-hero' }, el('div', { class: 'db-hero-num db-masked', text: '••••••' })),
+        el('div', { class: 'db-stats db-masked' }, dots('Goal'), dots('Against the plan'), dots('Needed from here'), dots('Time left'))),
+      el('div', { class: 'db-chart db-chart-hidden' }, note('Hidden')));
+  }
   if (worth.locked) {
     return box.replaceChildren(label('Net worth'),
       el('div', { class: 'db-locked' },
@@ -372,20 +384,8 @@ function renderWorth() {
 
   const goal = worth.goal;
   const views = rangeButtons();
-  // Money is blurred until asked for: the setting decides, and this button flips the setting.
-  const hidden = s.data.hide_money !== false;
-  box.classList.toggle('db-money-hidden', hidden);
-  const reveal = el('button', {
-    type: 'button', class: 'db-reveal', text: hidden ? 'Show' : 'Hide', 'aria-pressed': String(!hidden),
-    'on:click': async () => {
-      try {
-        await api('/api/settings', { method: 'PATCH', body: { 'dashboard.hide_money': !hidden } });
-        s.data.hide_money = !hidden;
-        s.seen = '';
-        renderWorth();
-      } catch { /* the next refresh shows the real state */ }
-    },
-  });
+  box.classList.remove('db-money-hidden');
+  const reveal = revealButton(false);
 
   const stats = [];
   if (goal) {
@@ -409,6 +409,20 @@ function renderWorth() {
       stats.length ? el('div', { class: 'db-stats' }, stats) : null),
     s.els.chart);
   drawChart();
+}
+
+// Show / Hide: flips the saved setting, then fetches again (hidden numbers are never on the page).
+function revealButton(hidden) {
+  return el('button', {
+    type: 'button', class: 'db-reveal', text: hidden ? 'Show' : 'Hide', 'aria-pressed': String(!hidden),
+    'on:click': async () => {
+      try {
+        await api('/api/settings', { method: 'PATCH', body: { 'dashboard.hide_money': !hidden } });
+        s.seen = '';
+        load();
+      } catch { /* the next refresh shows the real state */ }
+    },
+  });
 }
 
 const stat = (name, value) => el('div', { class: 'db-stat' }, el('div', { class: 'db-stat-name', text: name }), el('div', { class: 'db-stat-value', text: value }));

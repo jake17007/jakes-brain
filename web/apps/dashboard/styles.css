@@ -354,13 +354,12 @@
   white-space: nowrap;
 }
 
-/* Money hidden: every figure and the chart are blurred past reading; labels stay. */
+/* Money hidden: fixed placeholders in place of every figure, and no chart at all. */
 .app-dashboard .db-head-left { display: flex; align-items: center; gap: 12px; }
 .app-dashboard .db-reveal { min-height: 30px; padding: 0 10px; border-radius: 8px; background: var(--fill); color: var(--muted); font-size: 13px; }
-.app-dashboard .db-money-hidden .db-hero-num,
-.app-dashboard .db-money-hidden .db-stat-value,
-.app-dashboard .db-money-hidden .db-chart { filter: blur(22px); user-select: none; pointer-events: none; }
-.app-dashboard .db-money-hidden .db-updated { visibility: hidden; }
+.app-dashboard .db-masked, .app-dashboard .db-masked .db-stat-value { color: var(--grey); letter-spacing: 0.08em; }
+.app-dashboard .db-chart-hidden { display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--fill); }
+.app-dashboard .db-chart-hidden .db-note { margin: 0; }
 
 /* ------------------------------------------------------------------ last 14 days */
 

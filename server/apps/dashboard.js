@@ -23,7 +23,8 @@
 //               target_value, target_date } | null }   goal = the goal Finances is linked to
 //             or { locked: true } while Finances is locked, or { empty: true } with no accounts.
 // hide_money: true unless the setting `dashboard.hide_money` is false (PATCH /api/settings). While it is
-//             true the Dashboard blurs every money figure and the net-worth chart until told otherwise.
+//             true networth is just { hidden: true }: no figure, no history, no goal amounts leave the server,
+//             and the Dashboard shows the same fixed placeholder whatever the numbers are.
 // A part whose app is missing or unreachable is { unavailable: true }; the rest still answers.
 //
 // Finances lock: this route follows it. The caller's X-Finances-Unlock token is passed on, so a
@@ -194,15 +195,17 @@ export default {
       const count = query.days === undefined || query.days === '' ? 14 : Number(query.days);
       if (!Number.isInteger(count) || count < 7 || count > 31) throw new HttpError(400, 'days must be 7..31');
       const dates = datesEnding(today, count);
+      // Hidden money is not sent at all, so nothing on the screen or in the page can give it away.
+      const hideMoney = ctx.settings.get('dashboard.hide_money', true) !== false;
       const [f, b, w, p, m, n] = await Promise.all([
         part('food', () => food(today)),
         part('body', () => body()),
         part('workouts', () => workouts(dates)),
         part('reels', () => reels(dates)),
         part('meditation', () => meditation(dates, today)),
-        part('net worth', () => networth(req)),
+        part('net worth', () => (hideMoney ? { hidden: true } : networth(req))),
       ]);
-      return { today, dates, generated_at: new Date().toISOString(), hide_money: ctx.settings.get('dashboard.hide_money', true) !== false, food: f, body: b, workouts: w, reels: p, meditation: m, networth: n };
+      return { today, dates, generated_at: new Date().toISOString(), hide_money: hideMoney, food: f, body: b, workouts: w, reels: p, meditation: m, networth: n };
     });
   },
 };
