@@ -354,6 +354,14 @@
   white-space: nowrap;
 }
 
+/* Money hidden: every figure and the chart are blurred past reading; labels stay. */
+.app-dashboard .db-head-left { display: flex; align-items: center; gap: 12px; }
+.app-dashboard .db-reveal { min-height: 30px; padding: 0 10px; border-radius: 8px; background: var(--fill); color: var(--muted); font-size: 13px; }
+.app-dashboard .db-money-hidden .db-hero-num,
+.app-dashboard .db-money-hidden .db-stat-value,
+.app-dashboard .db-money-hidden .db-chart { filter: blur(22px); user-select: none; pointer-events: none; }
+.app-dashboard .db-money-hidden .db-updated { visibility: hidden; }
+
 /* ------------------------------------------------------------------ last 14 days */
 
 .app-dashboard .db-days { --cell-h: 30px; }

@@ -372,6 +372,20 @@ function renderWorth() {
 
   const goal = worth.goal;
   const views = rangeButtons();
+  // Money is blurred until asked for: the setting decides, and this button flips the setting.
+  const hidden = s.data.hide_money !== false;
+  box.classList.toggle('db-money-hidden', hidden);
+  const reveal = el('button', {
+    type: 'button', class: 'db-reveal', text: hidden ? 'Show' : 'Hide', 'aria-pressed': String(!hidden),
+    'on:click': async () => {
+      try {
+        await api('/api/settings', { method: 'PATCH', body: { 'dashboard.hide_money': !hidden } });
+        s.data.hide_money = !hidden;
+        s.seen = '';
+        renderWorth();
+      } catch { /* the next refresh shows the real state */ }
+    },
+  });
 
   const stats = [];
   if (goal) {
@@ -387,7 +401,7 @@ function renderWorth() {
   }
   s.els.chart = el('div', { class: 'db-chart' });
   box.replaceChildren(
-    el('div', { class: 'db-head' }, label('Net worth'), views),
+    el('div', { class: 'db-head' }, el('div', { class: 'db-head-left' }, label('Net worth'), reveal), views),
     el('div', { class: 'db-figures' },
       el('div', { class: 'db-hero' },
         el('div', { class: 'db-hero-num', text: money(worth.net_worth) }),

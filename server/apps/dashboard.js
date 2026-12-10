@@ -22,6 +22,8 @@
 // networth:   { net_worth, as_of, points: [{ date, value }], goal: { id, title, start_value, start_date,
 //               target_value, target_date } | null }   goal = the goal Finances is linked to
 //             or { locked: true } while Finances is locked, or { empty: true } with no accounts.
+// hide_money: true unless the setting `dashboard.hide_money` is false (PATCH /api/settings). While it is
+//             true the Dashboard blurs every money figure and the net-worth chart until told otherwise.
 // A part whose app is missing or unreachable is { unavailable: true }; the rest still answers.
 //
 // Finances lock: this route follows it. The caller's X-Finances-Unlock token is passed on, so a
@@ -200,7 +202,7 @@ export default {
         part('meditation', () => meditation(dates, today)),
         part('net worth', () => networth(req)),
       ]);
-      return { today, dates, generated_at: new Date().toISOString(), food: f, body: b, workouts: w, reels: p, meditation: m, networth: n };
+      return { today, dates, generated_at: new Date().toISOString(), hide_money: ctx.settings.get('dashboard.hide_money', true) !== false, food: f, body: b, workouts: w, reels: p, meditation: m, networth: n };
     });
   },
 };
