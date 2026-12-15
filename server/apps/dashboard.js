@@ -215,7 +215,8 @@ export default {
   },
 };
 
-// What to eat to finish the day: one or two of the foods he logs most (up to 2 servings each)
+// What to eat to finish the day: one or two of the foods he logs most (one serving each; a small
+// snack may be doubled)
 // that together come closest to both what is left of the calories and what is left of the protein.
 // Protein comes first, and going past the calorie goal is avoided. Returns
 //   { status: 'plan', items: [{ label, calories, protein }], end: { calories, protein } }
@@ -255,10 +256,13 @@ export function mealPlan(food, usual) {
     const value = score(c, p, favour);
     if (!best || value < best.value) best = { value, picks, c, p };
   };
+  // One normal serving of anything, as he logs it: nobody eats eight eggs. Only a small snack
+  // (150 calories or less, like a protein shake or a yogurt) may be doubled.
+  const most = (f) => (f.calories <= 150 ? 2 : 1);
   for (let i = 0; i < foods.length; i++) {
-    for (let qi = 1; qi <= 2; qi++) {
+    for (let qi = 1; qi <= most(foods[i]); qi++) {
       consider([[foods[i], qi]]);
-      for (let j = i + 1; j < foods.length; j++) for (let qj = 1; qj <= 2; qj++) consider([[foods[i], qi], [foods[j], qj]]);
+      for (let j = i + 1; j < foods.length; j++) for (let qj = 1; qj <= most(foods[j]); qj++) consider([[foods[i], qi], [foods[j], qj]]);
     }
   }
   return {
