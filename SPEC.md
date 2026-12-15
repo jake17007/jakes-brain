@@ -567,7 +567,8 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   it comes from loopback, with `Sec-Fetch-Site: same-origin` and this server's own Host. The public
   gateway forwards a fixed header list without Sec-Fetch-Site, and other devices are not loopback.
 - UI (`web/apps/dashboard/`, full-bleed): the four pillars in large bold type (the same four as the
-  Graph's Core 4 view); Today = calories and protein as meters against the Food goals; Body = weight
+  Graph's Core 4 view); Today = calories and protein as meters against the Food goals, then "To hit it": the one
+  or two foods he logs most that would close both gaps and where the day would end (or "Done for the day"); Body = weight
   and body fat, each with the readings as faint dots, the smoothed trend as the line and the Body plan
   as a dashed line ending at the goal (the plan's last waypoint, which the card names as "Goal");
   Net worth =

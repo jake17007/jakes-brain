@@ -6,7 +6,8 @@
 //       -> { today, dates, generated_at, food, body, workouts, reels, meditation, networth }
 //          days 7..31 (default 14); today defaults to the PC's local date; dates ascend to today
 //
-// food:       { calories, protein, goals: { calories, protein } }           (Food's day totals and goals)
+// food:       { calories, protein, goals: { calories, protein }, plan }     (Food's day totals and goals;
+//             plan = what to eat to finish the day from the foods he logs most, see mealPlan below)
 // body:       { connected, sync_error, latest, change, plan, points: [{ t, weight_lb, fat_pct, weight_trend_lb,
 //             fat_trend_pct }] }   the Body app's readings (up to 1500 days back) with their smoothed trend,
 //             and its plan ({ start, waypoints }) for the plan lines; latest is null with no readings
@@ -79,11 +80,15 @@ export default {
 
     async function food(today) {
       const { totals = {}, goals = {} } = await local(`/api/food/day/${today}`);
-      return {
+      const out = {
         calories: Math.round(totals.calories || 0),
         protein: Math.round(totals.protein || 0),
         goals: { calories: goals.calories ?? null, protein: goals.protein ?? null },
       };
+      let usual = [];
+      try { usual = (await local('/api/food/recent')).foods || []; } catch { /* no ideas without the usual foods */ }
+      out.plan = mealPlan(out, usual);
+      return out;
     }
 
     let sessions = null;
@@ -209,6 +214,72 @@ export default {
     });
   },
 };
+
+// What to eat to finish the day: one or two of the foods he logs most (up to 2 servings each)
+// that together come closest to both what is left of the calories and what is left of the protein.
+// Protein comes first, and going past the calorie goal is avoided. Returns
+//   { status: 'plan', items: [{ label, calories, protein }], end: { calories, protein } }
+//   { status: 'done' }   both goals met        { status: 'over' }   calories met, protein not
+//   null                 no goals set, or nothing usual to suggest
+export function mealPlan(food, usual) {
+  const { calories: goalC, protein: goalP } = food.goals;
+  if (!goalC || !goalP) return null;
+  const leftC = goalC - food.calories;
+  const leftP = goalP - food.protein;
+  if (leftP <= 0 && leftC <= goalC * 0.05) return { status: 'done' };
+  if (leftC <= 60) return { status: leftP <= 0 ? 'done' : 'over' };
+  // The same food logged under two spellings or meals counts once, under its most-logged entry.
+  const seen = new Map();
+  for (const f of usual) {
+    if (!(f.calories > 0) || f.protein === null || f.protein === undefined) continue;
+    const label = shortName(f.name);
+    const key = label.toLowerCase();
+    if (!seen.has(key)) seen.set(key, { label, calories: f.calories, protein: f.protein, times: f.times || 0 });
+    else seen.get(key).times += f.times || 0;
+  }
+  const foods = [...seen.values()].sort((a, b) => b.times - a.times).slice(0, 12);
+  if (!foods.length) return null;
+  const score = (c, p, favour) => {
+    const overC = Math.max(0, c - leftC);
+    const shortC = Math.max(0, leftC - c);
+    const shortP = Math.max(0, leftP - p);
+    const extraP = Math.max(0, p - leftP - 10);   // well past the protein goal is food for nothing
+    return (shortP / goalP) * 3 + (shortC / goalC) * 0.6 + (overC / goalC) * 4 + (extraP / goalP) * 0.8 - favour;
+  };
+  let best = null;
+  const consider = (picks) => {
+    const c = picks.reduce((n, [f, q]) => n + f.calories * q, 0);
+    const p = picks.reduce((n, [f, q]) => n + f.protein * q, 0);
+    // A slight pull toward what he eats most and toward fewer things to make.
+    const favour = picks.reduce((n, [f]) => n + Math.min(f.times, 20) * 0.0015, 0) - picks.length * 0.01;
+    const value = score(c, p, favour);
+    if (!best || value < best.value) best = { value, picks, c, p };
+  };
+  for (let i = 0; i < foods.length; i++) {
+    for (let qi = 1; qi <= 2; qi++) {
+      consider([[foods[i], qi]]);
+      for (let j = i + 1; j < foods.length; j++) for (let qj = 1; qj <= 2; qj++) consider([[foods[i], qi], [foods[j], qj]]);
+    }
+  }
+  return {
+    status: 'plan',
+    items: best.picks.map(([f, q]) => ({ label: servings(f.label, q), calories: Math.round(f.calories * q), protein: Math.round(f.protein * q) })),
+    end: { calories: Math.round(food.calories + best.c), protein: Math.round(food.protein + best.p) },
+  };
+}
+
+// Two servings of "4 eggs" is "8 eggs"; of "Protein shake", "2 × Protein shake".
+function servings(label, q) {
+  if (q === 1) return label;
+  const counted = /^(\d+)\s+(.+)$/.exec(label);
+  return counted ? `${Number(counted[1]) * q} ${counted[2]}` : `${q} × ${label}`;
+}
+
+// "Protein shake - Transparent Labs whey isolate (1 scoop, water)" -> "Protein shake";
+// "PB toast on whole wheat (1 slice)" -> "PB toast".
+function shortName(name) {
+  return String(name).split(/\s+[-–—]\s+|\s*\(|\s+on\s+/)[0].trim() || String(name);
+}
 
 // The PC's own screen: see "Finances lock" in the header.
 function ownScreen(req) {

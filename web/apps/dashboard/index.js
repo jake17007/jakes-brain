@@ -291,7 +291,24 @@ function renderToday() {
   }
   box.replaceChildren(label('Today'),
     meter('Calories', food.calories, food.goals.calories, ''),
-    meter('Protein', food.protein, food.goals.protein, 'g'));
+    meter('Protein', food.protein, food.goals.protein, 'g'),
+    hitIt(food));
+}
+
+// "To hit it": the one or two usual foods that would finish the day, and where that lands.
+function hitIt(food) {
+  const plan = food.plan;
+  if (!plan) return null;
+  if (plan.status === 'done') return el('div', { class: 'db-plan-box' }, el('div', { class: 'db-plan-title', text: 'Done for the day' }));
+  if (plan.status === 'over') return el('div', { class: 'db-plan-box' }, el('div', { class: 'db-plan-title', text: 'Calories are in; protein is short' }));
+  const row = (name, cal, protein, cls = '') => el('div', { class: `db-plan-row ${cls}` },
+    el('span', { class: 'db-plan-name', text: name }), el('span', { text: num(cal) }), el('span', { text: `${num(protein)} g` }));
+  const metC = plan.end.calories >= food.goals.calories * 0.95;
+  const metP = plan.end.protein >= food.goals.protein;
+  return el('div', { class: 'db-plan-box' },
+    el('div', { class: 'db-plan-row db-plan-head' }, el('span', { class: 'db-plan-name', text: 'To hit it' }), el('span', { text: 'Cal' }), el('span', { text: 'Protein' })),
+    plan.items.map((item) => row(item.label, item.calories, item.protein)),
+    row("You'd end at", plan.end.calories, plan.end.protein, `db-plan-end${metC && metP ? ' met' : ''}`));
 }
 
 function meter(name, value, goal, unit) {
