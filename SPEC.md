@@ -589,7 +589,8 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   the range buttons fills up until the next change. Clicking a range holds it for two minutes; moving
   the pointer over a chart card restarts the wait at 30 s. Nothing is stored.
 - At 1000×620 and up it is one screen with no scrolling, type scaled to the window; below that the
-  cards stack. Refreshes every minute and at midnight; redraws only when a number changed.
+  cards stack. Refreshes every minute and at midnight, and within about 2 s of any change to its data on
+  the PC (it polls the cheap `GET /api/dashboard/stamp` every 2 s); redraws only when a number changed.
 - Chart colours are fixed slots (`--s1`…`--s8` in the app's styles.css, separate light and dark steps):
   a workout kind keeps its colour from week to week; reels = slot 3, meditation = slot 4.
 

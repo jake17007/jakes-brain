@@ -9,7 +9,8 @@
 //   Last 14 days one row each for workouts (which kind), reels posted and meditation
 //   Hey Claude   the voice assistant's conversation as it happens: what it heard, what it is doing
 //                ("Adding to the food log") and what it said; read from /api/voice every 2 s
-// Everything comes from GET /api/dashboard (server/apps/dashboard.js) and refreshes every minute.
+// Everything comes from GET /api/dashboard (server/apps/dashboard.js). It refreshes every minute, and
+// within about 2 s of a change on the PC (food, workouts, meditation, body, goals: /api/dashboard/stamp).
 // On a device where Finances is locked, the net-worth card says so instead of showing numbers.
 import * as kit from '../../kit.js';
 import { drawWorth, dayNum, planAt, money, compact } from './chart.js';
@@ -25,6 +26,7 @@ const PILLARS = [
 ];
 const DAYS = 14;
 const REFRESH_MS = 60_000;
+const STAMP_MS = 2000;      // how often to ask whether anything changed (a cheap check)
 const VOICE_MS = 2000;
 const VOICE_TURNS = 4;
 // The chart ranges, longest first, and how long each one stays up on an untouched screen.
@@ -72,7 +74,7 @@ export default {
     load();
     loadVoice();
     s.timers.push(setInterval(loadVoice, VOICE_MS));
-    s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS), setInterval(cycle, 200));
+    s.timers.push(setInterval(tick, 5000), setInterval(load, REFRESH_MS), setInterval(cycle, 200), setInterval(checkStamp, STAMP_MS));
     for (const card of [els.body, els.worth]) {
       listen(card, 'pointermove', () => hold(HOLD_AFTER_HOVER_MS));
     }
@@ -111,7 +113,8 @@ function tick() {
 }
 
 async function load() {
-  if (!s || s.loading) return;
+  if (!s) return;
+  if (s.loading) { s.again = true; return; }   // a change came in mid-load: load once more after
   s.loading = true;
   const mine = s;
   try {
@@ -134,7 +137,25 @@ async function load() {
     }
   } finally {
     mine.loading = false;
+    if (mine.again && s === mine) {
+      mine.again = false;
+      load();
+    }
   }
+}
+
+// Every 2 s: has anything the Dashboard shows changed on the PC? Only then fetch it all again, so a
+// meal logged through Claude shows up in a couple of seconds without refetching everything constantly.
+async function checkStamp() {
+  if (!s || document.hidden) return;
+  const mine = s;
+  try {
+    const { stamp } = await api('/api/dashboard/stamp', { timeout: 4000 });
+    if (s !== mine || stamp === s.stamp) return;
+    const first = s.stamp === undefined;
+    s.stamp = stamp;
+    if (!first) load();
+  } catch { /* the minute refresh still runs */ }
 }
 
 // ---------------------------------------------------------------- hey claude

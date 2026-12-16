@@ -2,6 +2,8 @@
 // smoothed weight and body fat against their plan, the last 14 days of workouts (by kind), reels
 // posted and meditation, and net worth against the net-worth goal. It owns no data: every number comes from another app.
 // Routes:
+//   GET /api/dashboard/stamp  -> { stamp }   changes whenever food, goals, settings, workouts, meditation,
+//                                            habits or body readings change (the screen polls it every 2 s)
 //   GET /api/dashboard?days=14&today=YYYY-MM-DD
 //       -> { today, dates, generated_at, food, body, workouts, reels, meditation, networth }
 //          days 7..31 (default 14); today defaults to the PC's local date; dates ascend to today
@@ -34,6 +36,7 @@
 // PIN: a wall display cannot type one every five minutes. The public gateway forwards a fixed
 // list of headers that leaves Sec-Fetch-Site out, and every other device is not loopback, so
 // neither can pass for the PC's screen.
+import { createHash } from 'node:crypto';
 import { HttpError } from '../http.js';
 import { cached, day, localDay } from './_lib.js';
 
@@ -194,6 +197,30 @@ export default {
         goal,
       };
     }
+
+    // A cheap fingerprint of the tables on this PC that the Dashboard reads. The screen asks for it every
+    // 2 s and fetches the whole Dashboard only when it changes, so a meal logged through Claude shows
+    // up within a couple of seconds. Money is left out on purpose (it refreshes with the minute poll).
+    const STAMP_SQL = [
+      'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM food_entries',
+      'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM settings',
+      'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM workout_sessions',
+      'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM meditation_sessions',
+      'SELECT COUNT(*) AS n, MAX(date) AS t FROM habit_checks',
+      'SELECT COUNT(*) AS n, SUM(archived) AS t FROM habits',
+      'SELECT COUNT(*) AS n, MAX(id) AS t FROM body_measurements',
+      'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM goals',
+      'SELECT COUNT(*) AS n, MAX(id) AS t FROM goals_checkins',
+    ];
+    const stampStmts = new Map();   // prepared on first use: a table may not exist until its app migrates
+    const stamp = () => STAMP_SQL.map((sql) => {
+      try {
+        if (!stampStmts.has(sql)) stampStmts.set(sql, db.prepare(sql));
+        const row = stampStmts.get(sql).get();
+        return `${row.n}:${row.t ?? ''}`;
+      } catch { return '-'; }
+    }).join('|');
+    r.get('/api/dashboard/stamp', () => ({ stamp: createHash('sha1').update(stamp()).digest('hex').slice(0, 16) }));
 
     r.get('/api/dashboard', async (req, res, { query }) => {
       const today = day(query.today, 'today') || localDay();
