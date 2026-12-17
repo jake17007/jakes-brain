@@ -1,0 +1,87 @@
+/* Dashboard editing stays in the top layer even when the desktop cards clip overflow. */
+.app-dashboard .work-edit {
+  margin: auto;
+  padding: 0;
+  width: min(440px, calc(100vw - var(--sal) - var(--sar) - 28px));
+  max-width: none;
+  max-height: calc(100dvh - var(--sat) - var(--sab) - 28px);
+  border: 0;
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 16px 60px rgb(0 0 0 / 20%);
+}
+
+.app-dashboard .work-edit::backdrop { background: rgb(0 0 0 / 40%); }
+
+.app-dashboard .work-edit header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--hair);
+  background: var(--card);
+}
+
+.app-dashboard .work-edit button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 6px;
+  justify-self: start;
+  font-size: 16px;
+  color: var(--s3);
+  border-radius: 8px;
+}
+
+.app-dashboard .work-edit button[type="submit"] { justify-self: end; font-weight: 650; }
+.app-dashboard .work-edit button:disabled { opacity: 0.55; }
+.app-dashboard .work-edit h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.app-dashboard .work-edit h3 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+
+.app-dashboard .work-edit fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  border: 0;
+  padding: 18px 18px 22px;
+  margin: 0;
+}
+
+.app-dashboard .work-edit .we-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.app-dashboard .work-edit label { display: grid; gap: 6px; min-width: 0; align-content: end; font-size: 14px; font-weight: 550; }
+
+.app-dashboard .work-edit :is(input:not([type="checkbox"]), select, textarea) {
+  background: var(--fill);
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 11px;
+  min-width: 0;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-top: 92px;
+}
+
+.app-dashboard .work-edit textarea { resize: vertical; }
+.app-dashboard .work-edit option { background: var(--card); }
+.app-dashboard .work-edit :focus-visible { outline: 2px solid var(--s3); outline-offset: 2px; }
+.app-dashboard .work-edit .we-hint { margin: -6px 0 0; color: var(--muted); font-size: 14px; }
+.app-dashboard .work-edit .we-confirm { display: flex; align-items: center; min-height: 44px; gap: 10px; cursor: pointer; font-size: 16px; }
+.app-dashboard .work-edit input[type="checkbox"] { width: 21px; height: 21px; margin: 0; accent-color: var(--s3); }
+.app-dashboard .work-edit .we-error { margin: 14px 18px 0; color: color-mix(in srgb, var(--red) 75%, var(--text)); font-size: 14px; }
+.app-dashboard .work-edit .we-error:empty { display: none; }
+
+@media (max-width: 360px) {
+  .app-dashboard .work-edit .we-pair { grid-template-columns: minmax(0, 1fr); }
+}

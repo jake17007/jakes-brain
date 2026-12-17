@@ -9,12 +9,13 @@
 //   Last 14 days one row each for workouts (which kind), reels posted and meditation
 //   Hey Claude   the voice assistant's conversation as it happens: what it heard, what it is doing
 //                ("Adding to the food log") and what it said; read from /api/voice every 2 s
-// Everything comes from GET /api/dashboard (server/apps/dashboard.js). It refreshes every minute, and
+// Work uses its own /api/workstreams endpoints. The original metrics come from GET /api/dashboard (server/apps/dashboard.js). It refreshes every minute, and
 // within about 2 s of a change on the PC (food, workouts, meditation, body, goals: /api/dashboard/stamp).
 // On a device where Finances is locked, the net-worth card says so instead of showing numbers.
 import * as kit from '../../kit.js';
 import { drawWorth, dayNum, planAt, money, compact } from './chart.js';
 import { drawBody, dayFloat, planLine } from './body.js';
+import { workstreams } from './work.js';
 
 const { api, el, fmt, navbar, nav } = kit;
 
@@ -32,6 +33,7 @@ const VOICE_TURNS = 4;
 // The chart ranges, longest first, and how long each one stays up on an untouched screen.
 const RANGES = [['goal', 'Goal'], ['year', '1 year'], ['month', '1 month']];
 const CYCLE_MS = 15_000;
+const WORK_MS = 20_000;
 const HOLD_AFTER_CLICK_MS = 120_000;   // a range picked by hand stays this long
 const HOLD_AFTER_HOVER_MS = 30_000;    // and reading a chart with the pointer pauses the walk
 const UNLOCK_KEY = 'finances.unlock';   // the token the Finances app keeps for this tab
@@ -49,12 +51,15 @@ const MEDITATION_SLOT = 4;
 let s = null;
 
 export default {
-  mount(root) {
+  mount(root, { sub } = {}) {
     root.classList.add('full-bleed');
     const clock = el('div', { class: 'db-clock', 'aria-hidden': 'true' });
-    const bar = navbar({ title: '', right: [clock] });
+    const toggle = kit.navButton({ label: 'Work', onClick: () => page(!s.showWork, true) });
+    toggle.classList.add('db-switch');
+    const bar = navbar({ title: '', right: [toggle, clock] });
+    const work = el('div', { class: 'db-work', hidden: true });
     const els = {
-      bar, clock,
+      bar, clock, work, toggle,
       today: el('section', { class: 'db-card db-today', 'aria-label': 'Today' }),
       body: el('section', { class: 'db-card db-body', 'aria-label': 'Body' }),
       bodyCharts: [],
@@ -66,9 +71,17 @@ export default {
     root.append(bar, el('div', { class: 'db' },
       el('section', { class: 'db-pillars', 'aria-label': 'What matters' }, PILLARS.map((text) => el('h2', { class: 'db-pillar', text }))),
       el('div', { class: 'db-main' }, els.today, els.body, els.worth),
-      el('div', { class: 'db-bottom' }, els.days, els.voice)));
+      el('div', { class: 'db-bottom' }, els.days, els.voice), work));
     s = { els, data: null, seen: '', range: 'goal', cycleStart: Date.now(), nextAt: Date.now() + CYCLE_MS, listeners: [], timers: [], observer: null, loading: false, voiceSeen: null };
 
+    s.monitor = matchMedia('(min-width: 1000px) and (min-height: 620px)');
+    s.work = workstreams(root, work, () => hold(HOLD_AFTER_CLICK_MS));
+    s.showWork = false;
+    if (sub === 'work') page(true, true);
+    listen(work, 'pointermove', () => hold(HOLD_AFTER_HOVER_MS));
+    const usingWork = () => { s.automatic = false; hold(HOLD_AFTER_CLICK_MS); };
+    listen(work, 'keydown', usingWork);
+    listen(work, 'click', usingWork);
     for (const box of [els.today, els.body, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
     tick();
     load();
@@ -94,6 +107,7 @@ export default {
     for (const timer of s.timers) clearInterval(timer);
     for (const [target, type, fn] of s.listeners) target.removeEventListener(type, fn);
     if (s.observer) s.observer.disconnect();
+    s.work.destroy();
     s = null;
   },
 };
@@ -109,6 +123,7 @@ function tick() {
   const now = new Date();
   s.els.bar.setTitle(fmt.date(now, { weekday: 'long', month: 'long', day: true, year: false }));
   s.els.clock.textContent = fmt.time(now);
+  if (s.showWork) s.work.refresh();
   if (s.data && s.data.today !== fmt.dayKey(now)) load();
 }
 
@@ -182,6 +197,7 @@ function renderVoice(voice) {
   const box = s.els.voice;
   if (voice.missing) return box.replaceChildren(label('Hey Claude'), note('The voice assistant is not reporting in.'));
   const live = ['listening', 'thinking', 'speaking', 'followup'].includes(voice.state);
+  if (live && s.showWork && s.automatic && !s.work.busy()) page(false);
   const head = el('div', { class: 'db-head' }, label('Hey Claude'),
     el('div', { class: `db-voice-state${live ? ' live' : ''}${voice.state === 'off' ? ' off' : ''}` },
       el('i', { class: 'db-voice-dot' }), VOICE_STATES[voice.state] || 'Ready'));
@@ -201,19 +217,42 @@ function renderVoice(voice) {
 
 // ---------------------------------------------------------------- chart ranges
 
+// Keep the four pillars fixed. On the monitor, show Work after all three chart ranges.
+// A phone stays on the chosen page, so a change never takes it away mid-scroll.
+function page(work, byHand = false) {
+  const { els } = s;
+  s.showWork = work;
+  s.automatic = !byHand;
+  els.work.hidden = !work;
+  els.body.parentElement.hidden = els.days.parentElement.hidden = work;
+  els.toggle.replaceChildren(...(work && s.monitor.matches ? [ring()] : []), work ? 'Goals' : 'Work');
+  if (byHand) {
+    s.nextAt = 0;
+    hold(HOLD_AFTER_CLICK_MS);
+    els.work.closest('.applayer')?.scrollTo(0, 0);
+  }
+  if (work) s.work.refresh();
+  else { drawChart(); drawBodyCharts(); fitCells(); }
+}
+
 // The walk: when the time is up, the next range (longest to shortest and round again). The ring
 // beside each set of range buttons fills up over the wait, so the change never comes as a surprise.
 const RING_R = 7;
 const RING_LENGTH = 2 * Math.PI * RING_R;
 
 function cycle() {
-  if (!s || !s.data) return;
+  if (!s || s.work.busy() || (!s.showWork && !s.data) || (s.showWork && !s.monitor.matches)) return;
   const now = Date.now();
   if (now >= s.nextAt && !document.hidden) {
     const at = RANGES.findIndex(([id]) => id === s.range);
-    setRange(RANGES[(at + 1) % RANGES.length][0]);
+    if (s.showWork) {
+      page(false);
+      setRange(RANGES[0][0]);
+    } else if (at === RANGES.length - 1 && s.monitor.matches && !s.els.voice.querySelector('.db-voice-state.live')) {
+      page(true);
+    } else setRange(RANGES[(at + 1) % RANGES.length][0]);
     s.cycleStart = now;
-    s.nextAt = now + CYCLE_MS;
+    s.nextAt = now + (s.showWork ? WORK_MS : CYCLE_MS);
   }
   drawRings();
 }
@@ -235,9 +274,9 @@ function ringOffset() {
 function drawRings() {
   const offset = ringOffset().toFixed(2);
   const left = Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000));
-  for (const ring of s.els.body.parentElement.querySelectorAll('.db-ring')) {
+  for (const ring of (s.showWork ? s.els.toggle : s.els.body.parentElement).querySelectorAll('.db-ring')) {
     ring.querySelector('.db-ring-arc').setAttribute('stroke-dashoffset', offset);
-    ring.querySelector('title').textContent = `Next range in ${left} s`;
+    ring.querySelector('title').textContent = `Next view in ${left} s`;
   }
 }
 

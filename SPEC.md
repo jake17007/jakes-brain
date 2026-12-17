@@ -77,7 +77,7 @@ playback and photo/camera pickers enabled.
 | `habits` | Habits | #ff9f0a | daily habits, streaks, 7-day strip |
 | `goals` | Goals | #6d28d9 | long-term goals: why, area, target date, milestones, check-ins, progress |
 | `finances` | Finances | #047857 | net worth + chart, cash, credit-card debt, crypto, accounts and transactions from SimpleFIN Bridge (read-only) |
-| `dashboard` | Dashboard | #334155 | one read-only screen for the PC's monitor: today's food, 14 days of workouts / reels / meditation, net worth against its goal |
+| `dashboard` | Dashboard | #334155 | rotating monitor with personal goals, daily activity, Instagram progress and workstreams |
 | `meditation` | Meditation | #0f766e | a timer with a bell at the start and at the end (the end rings with the screen off) |
 | `files` | Files | #0a84ff | read-only browser of PC folders with image/video/text preview |
 | `weather` | Weather | #32ade6 | Open-Meteo forecast for a city set in Weather/Settings |
@@ -593,6 +593,18 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   the PC (it polls the cheap `GET /api/dashboard/stamp` every 2 s); redraws only when a number changed.
 - Chart colours are fixed slots (`--s1`…`--s8` in the app's styles.css, separate light and dark steps):
   a workout kind keeps its colour from week to week; reels = slot 3, meditation = slot 4.
+
+### workstreams
+- A second Dashboard view (`#/dashboard/work`). The four pillars stay visible. The monitor adds
+  20 seconds of Work after the three 15-second chart ranges. The Work and Goals buttons switch
+  views for two minutes on desktop. Smaller screens switch by hand. Editing pauses rotation.
+- Work uses separate tables for items, monthly views and follower metrics. The Goals, Tasks
+  and Deals apps are independent. See `server/apps/workstreams.js` for the routes.
+- Views and follows are manual Instagram Insights counts for the selected calendar month.
+  A proposed target is labeled until confirmed. New follows, net growth and total followers
+  each retain their own values. A missing reading stays unknown. Daily pace includes today.
+- Video items dated today count toward the video plan. Unfinished items carry forward.
+  Tap a circle to complete an item or tap its text to edit. Completed work can be reopened.
 
 ### body  (added 2026-12-06 — "line charts of my weight with some smoothing, and my body fat, with goal lines")
 - No tile of its own yet: its readings show on the Dashboard's Body card.

@@ -1,3 +1,6 @@
+@import './work.css';
+@import './work-edit.css';
+
 /* Dashboard: sized for the PC's monitor (one screen, no scrolling) and stacked on a phone.
    Chart colours are the validated categorical slots, stepped separately for light and dark. */
 
