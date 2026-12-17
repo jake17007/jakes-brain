@@ -606,10 +606,22 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   A proposed target is labeled until confirmed. New follows, net growth and total followers
   each retain their own values. A missing reading stays unknown. Daily pace includes today.
 - Total followers also show up to 30 prior days across month boundaries. A dated
-  import stays separate from manual entries and scheduled Apify readings. The latest
+  import stays separate from manual entries and scheduled readings. The latest
   timestamped reading for each day wins. The expanded chart shows the change from
   the previous day when available. The target line starts at the plan window.
-- Optional Apify updates use only the configured Instagram username. They run independently
+- For Meta, privately install a verified read token in DATA/instagram/meta.json (0600).
+  Use JSON fields `token`, `accountId` (a string), `login` (facebook or instagram), and
+  optional Unix-second `expires` and `accessExpires` deadlines. Only the verified token
+  belongs on the PC. Keep app secrets, tokens and account details out of this repo.
+  The first selection is persistent. Losing Meta access never restarts paid Apify jobs.
+  Renew by replacing the file with a verified token. The next scheduled run picks it up.
+- Meta checks the handle, account ID and follower count every six hours. It fills the
+  last 31 days of account views, then refreshes today, the three previous days and gaps.
+  Days use server-local boundaries. The headline sums days within the goal period up to
+  the first gap. The daily chart covers 30 days through today. Tap for rolling totals
+  and switch to Goal progress for the cumulative line. Only complete windows show totals.
+  The two-week warning uses the earliest reported nonzero access deadline.
+- On installations without Meta, optional Apify updates use only the configured Instagram username. They run independently
   of the creator tracker. Connect, replace or pause in Work on the PC via localhost.
   The token lives in DATA/instagram/apify.key (0600), outside SQLite and the repository.
   The connector and public gateway exclude the settings endpoint. A rejected token stops retries.

@@ -97,7 +97,7 @@ export function editor(root, onSaved, onInteraction) {
   }
 
   function openApify(sync) {
-    if (sync?.canConfigure !== true || current || destroyed) return;
+    if (sync?.provider === 'meta' || sync?.canConfigure !== true || current || destroyed) return;
     const configured = sync.state !== 'unconfigured';
     const paused = sync.state === 'paused';
     const token = el('input', {
@@ -187,19 +187,21 @@ export function editor(root, onSaved, onInteraction) {
     const kind = select('kind', METRICS, month.kind);
     const follows = input('follows'), followsTarget = input('followsTarget');
     const progress = field('', follows), target = field('', followsTarget);
-    views.readOnly = Boolean(month.apifyActive && month.autoViews);
+    views.readOnly = Boolean(month.meta || (month.apifyActive && month.autoViews));
     const hint = el('p', { class: 'we-hint' });
     const confirm = el('input', { type: 'checkbox', name: 'confirm' });
-    views.autofocus = true;
+    if (month.meta) views.placeholder = 'Pending';
+    (views.readOnly ? viewsTarget : views).autofocus = true;
 
     // Numbers belong to their metric. Keep unsaved drafts apart while switching the selector.
     const drafts = new Map();
     let selected = month.kind;
     function describeMetric() {
       const changed = selected !== month.kind;
-      follows.readOnly = !changed && Boolean(month.apifyActive && month.autoFollowers);
+      follows.readOnly = month.meta ? selected === 'total' : !changed && Boolean(month.apifyActive && month.autoFollowers);
       follows.inputMode = selected === 'net' ? 'text' : 'numeric';
       follows.placeholder = followsTarget.placeholder = changed ? 'Keep saved' : 'Not set';
+      if (month.meta && follows.readOnly) follows.placeholder = changed ? 'From Meta' : 'Pending';
       progress.firstChild.textContent = METRICS[selected];
       target.firstChild.textContent = selected === 'net' ? 'Net growth goal' : 'Follower goal';
       hint.textContent = changed ? 'Each metric has its own numbers. Leave a field blank to keep its saved value.'
@@ -216,6 +218,7 @@ export function editor(root, onSaved, onInteraction) {
     show('Instagram', [
       el('h3', { text: monthName }), pair(field(viewsLabel, views), field('Views goal', viewsTarget)),
       field('Follower metric', kind), pair(progress, target), hint,
+      month.meta && el('p', { class: 'we-hint', text: 'The Linux PC checks Meta Insights for account views and total followers every 6 hours. Views can take up to 48 hours to appear.' }),
       month.apifyActive && el('p', { class: 'we-apify-info', text: 'Apify tracks public follower totals and play increases on up to 12 recent reels. Older reels start at their first reading. Private Insights totals may differ. Pause Apify on the PC to edit synced counts.' }),
       month.proposed && el('label', { class: 'we-confirm' }, confirm, 'Confirm these targets'),
     ], () => {

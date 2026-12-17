@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRouter } from '../router.js';
+import { metaMigration } from '../apps/_meta_sync.js';
 import { instagramMigration, instagramSync, localBrowser, record } from '../apps/_instagram.js';
 
 const token = 'fake-token-for-sync-tests';
@@ -35,6 +36,7 @@ function fixture(t, scrape = () => batch(120, [reel('old', 450)])) {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   db.exec(instagramMigration.sql);
+  db.exec(metaMigration.sql);
   let time = Date.parse(iso(today, '12:00'));
   const calls = [];
   const restart = () => instagramSync({ db, dataDir, cfg: { tracker: { username: '@Sample.Account' } } }, {

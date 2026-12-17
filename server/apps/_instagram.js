@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError, readJsonBody } from '../http.js';
 import { localDay } from './_lib.js';
+import { metaSync } from './_meta_sync.js';
 import { scrapeInstagram } from './_apify.js';
 
 const HOUR = 3600000;
@@ -69,10 +70,11 @@ export function record(db, username, at, { followers, complete, reels }) {
 }
 
 // This record is deliberately separate from the editable monthly Insights readings.
-export function instagramSync({ db, dataDir, cfg }, { scrape = scrapeInstagram, clock = Date.now } = {}) {
+export function instagramSync({ db, dataDir, cfg }, { scrape = scrapeInstagram, clock = Date.now, meta } = {}) {
   const username = String(cfg?.tracker?.username || '').replace(/^@/, '').toLowerCase();
   if (!dataDir || !/^[a-z0-9._]{1,30}$/.test(username)) return null;
   const dir = path.join(dataDir, 'instagram');
+  const insights = metaSync({ db, dir, username, clock, meta });
   const file = path.join(dir, 'apify.key');
   const configured = () => fs.existsSync(file);
   db.prepare('INSERT OR IGNORE INTO workstreams_sync (username) VALUES (?)').run(username);
@@ -80,6 +82,7 @@ export function instagramSync({ db, dataDir, cfg }, { scrape = scrapeInstagram, 
   let busy = false;
 
   async function sync() {
+    if (insights.active()) return insights.sync();
     if (busy || !configured()) return;
     const last = state();
     if (last.paused || last.error === 'auth' || (last.attempt && clock() - Date.parse(last.attempt) < 6 * HOUR)) return;
@@ -103,6 +106,7 @@ export function instagramSync({ db, dataDir, cfg }, { scrape = scrapeInstagram, 
     setInterval(requestSync, 60_000).unref();
   }
   function status(req, today, plan) {
+    if (insights.active()) return insights.status(today, plan);
     const row = state();
     const isOld = row.success && clock() - Date.parse(row.success) > 8 * HOUR;
     const mode = !configured() ? 'unconfigured' : row.paused ? 'paused' : busy ? 'syncing'
@@ -125,6 +129,7 @@ export function instagramSync({ db, dataDir, cfg }, { scrape = scrapeInstagram, 
         req.headers['content-type']?.split(';')[0] !== 'application/json') {
       throw new HttpError(403, 'Configure Apify in the local dashboard on the PC.');
     }
+    if (insights.active()) throw new HttpError(409, 'Meta sync is active on this PC.');
     const body = await readJsonBody(req, { limit: 2048 });
     if (Object.keys(body).length !== 1) throw new HttpError(400, 'Choose one change at a time.');
     if (typeof body.paused === 'boolean' && configured()) {
@@ -151,5 +156,5 @@ export function instagramSync({ db, dataDir, cfg }, { scrape = scrapeInstagram, 
     } else throw new HttpError(400, 'Enter an Apify API token.');
     return { ok: true };
   }
-  return { schedule, sync, configure, status };
+  return { schedule, sync, configure, status, series: insights.series };
 }

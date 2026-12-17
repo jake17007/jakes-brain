@@ -4,7 +4,9 @@
 //         manual [{day, views?, new?, net?, total?}], apify [{day, followers, views}].
 //         Missing days have no row. Apify views are cumulative observed gains, null on unsampled days.
 //         followers [{day, followers, source, taken}] gives the latest daily total over the last
-//         30 calendar days plus today. Imported and Apify samples take priority over manual totals.
+//         30 calendar days plus today. Timestamped samples take priority over manual totals.
+//         With Meta, history.meta holds cumulative account views within the plan and total followers.
+//         history.dailyViews gives the last 30 calendar days of account views (including today so far).
 //   PUT   /api/workstreams/insights/:day {views30, views14?} -> {insights}. An Instagram-only
 //         rolling snapshot as of YYYY-MM-DD. Never added to progress. Send {views30:null} to remove.
 //   PUT   /api/workstreams/plan {start, end, base, goal, perK} -> {plan}. Dates are YYYY-MM-DD,
@@ -19,7 +21,8 @@
 //         Counts are integers or null to clear.
 //         Targets must be positive. Only net follows may be negative. Each kind (new, net, total)
 //         keeps its own count and target. Send just {kind} to switch without overwriting either.
-// instagram is a cached public snapshot. Token management is local to the PC's browser.
+// instagram is a cached snapshot. Meta credentials stay in a private file on the PC.
+import { metaMigration } from './_meta_sync.js';
 import { instagramMigration, instagramSync } from './_instagram.js';
 import { HttpError, readJsonBody, sendJson } from '../http.js';
 import { day, localDay, now, parseId, text } from './_lib.js';
@@ -130,7 +133,7 @@ export default {
       taken TEXT NOT NULL,
       PRIMARY KEY (username, day)
     );`,
-  }],
+  }, metaMigration],
   register(r, ctx) {
     const { db } = ctx;
     const ig = instagramSync(ctx);
@@ -158,6 +161,9 @@ export default {
         SELECT day, followers, 'import' AS source, taken FROM workstreams_follower_history
           WHERE username = :username AND day BETWEEN date(:today, '-30 days') AND :today
         UNION ALL
+        SELECT day, followers, 'meta', taken FROM workstreams_meta_daily
+          WHERE username = :username AND followers IS NOT NULL AND day BETWEEN date(:today, '-30 days') AND :today
+        UNION ALL
         SELECT day, followers, 'apify', taken FROM workstreams_readings
           WHERE username = :username AND day BETWEEN date(:today, '-30 days') AND :today
         UNION ALL
@@ -165,7 +171,7 @@ export default {
           WHERE metric = 'total' AND day BETWEEN date(:today, '-30 days') AND :today
       ), ranked AS (
         SELECT *, ROW_NUMBER() OVER (
-          PARTITION BY day ORDER BY julianday(taken) DESC, source = 'apify' DESC
+          PARTITION BY day ORDER BY julianday(taken) DESC, source = 'meta' DESC, source = 'apify' DESC
         ) AS position FROM samples
       )
       SELECT day, followers, source, taken FROM ranked WHERE position = 1 ORDER BY day`);
@@ -225,6 +231,11 @@ export default {
       const result = { items: items.all(), month: readMonth(today.slice(0, 7)), plan: activePlan };
       if (ig) result.instagram = ig.status(req, today, activePlan);
       result.history = history(today, activePlan, result.instagram?.username);
+      if (result.instagram?.provider === 'meta') {
+        const { history, daily } = ig.series(today, activePlan);
+        result.history.meta = history;
+        result.history.dailyViews = daily;
+      }
       result.insights = recent.get(today, today) ?? null;
       result.followers = followerSeries.all({ today, username: result.instagram?.username ?? null });
       return result;

@@ -14,7 +14,7 @@ export function trends(month, plan, run, history, today, dailyFollowers = []) {
   const through = run?.through || date(+next / 86400000 - 1);
   const days = day(through) - day(from) + 1;
   const manual = history?.manual || [];
-  const auto = history?.apify || [];
+  const auto = (month.meta ? history?.meta : history?.apify) || [];
 
   function line(key, active, target) {
     const total = key === 'total';
@@ -26,8 +26,7 @@ export function trends(month, plan, run, history, today, dailyFollowers = []) {
         }
       }
     }
-    // Both sources count the same total followers. Private Insights and the
-    // public Reels sample have different coverage and must never be spliced.
+    // Follower totals are comparable across sources. Views stay on one source.
     if (total) add(auto, 'followers');
     if (!active || total) add(manual, key);
     if (active) add(auto, total ? 'followers' : 'views');
@@ -52,9 +51,21 @@ export function trends(month, plan, run, history, today, dailyFollowers = []) {
         (day(from) - day(plan.start)) / (day(plan.end) - day(plan.start))) : values[0]?.value ?? null;
     }
     return { from: left, through, days, values, start, target, total, actual: active,
+      meta: Boolean(month.meta && (total || key === 'views')),
       planFrom: from, paceX: (day(from) - 1 - axisStart) / span };
   }
   return [line('views', month.autoViews, month.viewsTarget), line(month.kind, month.autoFollowers, month.followsTarget)];
+}
+
+// Daily views share neither the target line nor the cumulative scale of plan progress.
+export function dailyViews(rows, today) {
+  const end = day(today), start = end - 29;
+  const values = rows.filter(r => day(r.day) >= start && r.day <= today && Number.isSafeInteger(r.views))
+    .map(r => ({ date: r.day, value: r.views, x: (day(r.day) - start) / 29 }));
+  const sum = days => values.length >= days && values.at(-days).date === date(end - days + 1)
+    ? values.slice(-days).reduce((n, p) => n + p.value, 0) : null;
+  return { daily: true, meta: true, from: date(start), through: today, values, start: null, target: null,
+    views14: sum(14), views30: sum(30) };
 }
 
 export function checkpoint(series, date) {
@@ -95,7 +106,7 @@ export function chart(series, name) {
   const path = (cls, d) => svg.append(svgTag('path', { class: cls, d, 'vector-effect': 'non-scaling-stroke', fill: 'none' }));
   path('ws-gridline', 'M0 0 H400 M0 50 H400 M0 100 H400');
   if (target != null) path('ws-pace', 'M' + series.paceX * 400 + ' ' + y(start ?? target) + ' L400 ' + y(target));
-  if (values.length > 1) path('ws-actual', values.map((p, i) => (i ? 'L' : 'M') + p.x * 400 + ' ' + y(p.value)).join(' '));
+  if (values.length > 1) path('ws-actual', values.map((p, i) => (i && (!series.daily || changeOnDay(values, i) !== null) ? 'L' : 'M') + p.x * 400 + ' ' + y(p.value)).join(' '));
   plot.append(svg);
   for (const p of values) {
     const point = label('dot', '');
@@ -107,7 +118,7 @@ export function chart(series, name) {
   const axis = label('axis', '');
   axis.append(label('top', short.format(hi)), label('bottom', short.format(lo)));
   const dates = label('dates', '');
-  dates.append(label('first', stamp(from)), label('key', target != null ? 'Target pace' : 'Actual'),
+  dates.append(label('first', stamp(from)), series.daily ? label('daily-key', 'Daily views') : label('key', target != null ? 'Target pace' : 'Actual'),
     label('end', from === through ? '' : stamp(through)));
   holder.append(axis, plot, dates);
   holder.setAttribute('role', 'img');
