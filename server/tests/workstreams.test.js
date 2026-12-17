@@ -65,3 +65,62 @@ test('partial updates preserve item details and reject invalid data', async t =>
   for (const [key, value] of Object.entries(fields)) assert.equal(saved[key], value);
   assert.equal((await call(route, 'PATCH', { status: 'open' })).body.item.status, 'open');
 });
+
+test('the optional follower plan persists across months and can be replaced or cleared independently', async t => {
+  const call = fixture(t);
+  const put = body => call('/plan', 'PUT', body);
+  const read = async () => (await call('?today=2032-02-29')).body;
+  await call('/items', 'POST', { lane: 'project', text: 'Build prototype' });
+  await call('/month/2032-02', 'PUT', { kind: 'new', follows: 31, viewsTarget: 40000 });
+  const before = await read();
+  assert.equal(before.plan, null);
+  const plan = { start: '2032-02-29', end: '2032-03-01', base: 0, goal: 80, perK: 1.25 };
+  assert.deepEqual((await put(plan)).body, { plan });
+  assert.deepEqual(await read(), { ...before, plan });
+  const next = { ...plan, end: '2033-01-01', base: 80, goal: 240, perK: 0.75 };
+  assert.deepEqual((await put(next)).body, { plan: next });
+  await call('/month/2032-03', 'PUT', { kind: 'total', follows: 93 });
+  assert.deepEqual((await call('?today=2032-03-01')).body.plan, next);
+  assert.deepEqual((await put({ enabled: false })).body, { plan: null });
+  assert.deepEqual(await read(), before);
+  assert.equal((await put({ enabled: false })).status, 200);
+});
+
+test('invalid or incomplete plan writes leave the previously saved plan intact', async t => {
+  const call = fixture(t);
+  const plan = { start: '2030-04-01', end: '2031-04-01', base: 100, goal: 200, perK: 2.5 };
+  assert.equal((await call('/plan', 'PUT', plan)).status, 200);
+  for (const invalid of [
+    { start: '' }, { start: '2030-02-29' }, { end: '2030-04-31' }, { end: plan.start },
+    { start: '2032-01-01' }, { end: null }, { start: '2030-4-1' },
+    { base: -1 }, { base: 1.2 }, { base: '0' }, { goal: 99 }, { goal: 100 },
+    { goal: 101.1 }, { goal: Number.MAX_SAFE_INTEGER + 1 }, { perK: 0 }, { perK: -0.1 },
+    { perK: '1' }, { perK: null }, { enabled: false }, { other: true },
+  ]) assert.equal((await call('/plan', 'PUT', { ...plan, ...invalid })).status, 400);
+  for (const name of Object.keys(plan)) {
+    const incomplete = { ...plan };
+    delete incomplete[name];
+    assert.equal((await call('/plan', 'PUT', incomplete)).status, 400);
+  }
+  for (const bad of [{}, { enabled: 0 }, { enabled: true }]) {
+    assert.equal((await call('/plan', 'PUT', bad)).status, 400);
+  }
+  assert.deepEqual((await call('')).body.plan, plan);
+});
+
+test('daily pace covers a partial first month, leap day and the final day without double counting', async () => {
+  const { pace, withPace } = await import('../../web/apps/dashboard/pace.js');
+  const plan = { start: '2028-01-16', end: '2029-01-16', base: 200, goal: 3860, perK: 10 };
+  const jan = pace(plan, { key: '2028-01' });
+  assert.equal(jan.days, 16);
+  assert.equal(jan.followsTarget, 360);
+  assert.equal(jan.viewsTarget, 16000);
+  assert.equal(jan.averageFollows, 305);
+  assert.equal(jan.averageViews, 30500);
+  assert.equal(pace(plan, { key: '2028-02' }).days, 29);
+  assert.equal(pace(plan, { key: '2029-01' }).followsTarget, plan.goal);
+  assert.equal(pace(plan, { key: '2029-02' }), null);
+  const custom = { key: '2028-02', updated_at: 'saved', viewsTarget: 100, proposed: false };
+  assert.deepEqual(withPace(custom, plan), custom);
+  assert.equal(withPace({ key: '2028-02' }, plan).kind, 'total');
+});

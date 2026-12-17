@@ -1,5 +1,8 @@
 // Dashboard workstreams and manual monthly Instagram counts. Independent of Tasks and Goals.
-//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month} (all items by id, selected month)
+//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month, plan} (all items by id, selected month)
+//   PUT   /api/workstreams/plan {start, end, base, goal, perK} -> {plan}. Dates are YYYY-MM-DD,
+//         start inclusive and end exclusive. base and goal are follower totals, perK is follows per
+//         1,000 views. Send {enabled:false} to clear this plan. The default is null.
 //   POST  /api/workstreams/items {lane, text, note?, status?, date?} -> 201 {item}
 //   PATCH /api/workstreams/items/:id (any of the same fields) -> {item}
 //         lane: video | brand | admin | project. status: open (default) | active | waiting | later | done.
@@ -77,12 +80,24 @@ export default {
         follows_target INTEGER,
         PRIMARY KEY (key, kind)
       );`,
+  }, {
+    id: 'workstreams-2',
+    sql: `
+      CREATE TABLE IF NOT EXISTS workstreams_plan (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        base INTEGER NOT NULL,
+        goal INTEGER NOT NULL,
+        per_k REAL NOT NULL
+      );`,
   }],
   register(r, { db }) {
     const items = db.prepare('SELECT * FROM workstreams_items ORDER BY id');
     const item = db.prepare('SELECT * FROM workstreams_items WHERE id = ?');
     const views = db.prepare('SELECT views, views_target AS viewsTarget, kind, proposed, updated_at FROM workstreams_months WHERE key = ?');
     const follows = db.prepare('SELECT follows, follows_target AS followsTarget FROM workstreams_follows WHERE key = ? AND kind = ?');
+    const plan = db.prepare('SELECT start_date AS start, end_date AS end, base, goal, per_k AS perK FROM workstreams_plan WHERE id = 1');
 
     function readMonth(key, selectedKind) {
       const row = views.get(key);
@@ -97,7 +112,35 @@ export default {
 
     r.get('/api/workstreams', (req, res, { query }) => {
       const today = day(query.today, 'today') ?? localDay();
-      return { items: items.all(), month: readMonth(today.slice(0, 7)) };
+      return { items: items.all(), month: readMonth(today.slice(0, 7)), plan: plan.get() ?? null };
+    });
+
+    r.put('/api/workstreams/plan', async (req) => {
+      const body = await readFields(req, ['start', 'end', 'base', 'goal', 'perK', 'enabled']);
+      if ('enabled' in body) {
+        if (body.enabled !== false || Object.keys(body).length !== 1) {
+          throw new HttpError(400, 'Send only {enabled:false} to clear the plan');
+        }
+        db.prepare('DELETE FROM workstreams_plan WHERE id = 1').run();
+        return { plan: null };
+      }
+      const start = day(body.start, 'start');
+      const end = day(body.end, 'end');
+      const { base, goal, perK } = body;
+      if (!start || !end || start.startsWith('0000-') || start >= end) {
+        throw new HttpError(400, 'start and end must be dates with start before end');
+      }
+      if (!Number.isSafeInteger(base) || base < 0 || !Number.isSafeInteger(goal) || goal <= base) {
+        throw new HttpError(400, 'base and goal must be whole numbers with 0 ≤ base < goal');
+      }
+      if (!Number.isFinite(perK) || perK <= 0 || perK > 1000 || (goal - base) * 1000 / perK > Number.MAX_SAFE_INTEGER) {
+        throw new HttpError(400, 'Use a positive rate of at most 1000 and a plan within the supported view range');
+      }
+      db.prepare(`INSERT INTO workstreams_plan (id, start_date, end_date, base, goal, per_k)
+        VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET start_date = excluded.start_date,
+        end_date = excluded.end_date, base = excluded.base, goal = excluded.goal, per_k = excluded.per_k`)
+        .run(start, end, base, goal, perK);
+      return { plan: plan.get() };
     });
 
     r.post('/api/workstreams/items', async (req, res) => {

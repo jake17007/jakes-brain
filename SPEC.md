@@ -603,6 +603,11 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
 - Views and follows are manual Instagram Insights counts for the selected calendar month.
   A proposed target is labeled until confirmed. New follows, net growth and total followers
   each retain their own values. A missing reading stays unknown. Daily pace includes today.
+- The optional follower plan in workstreams_plan uses the starting count, final count,
+  date range and follows per thousand views. The Work view proposes checkpoints using
+  only the days in each month within the plan, including a partial first and last month.
+  The dates indicate the period to enter from Insights. Confirmed targets stay fixed.
+  The percentage beside total followers compares them with the final goal.
 - Video items dated today count toward the video plan. Unfinished items carry forward.
   Tap a circle to complete an item or tap its text to edit. Completed work can be reopened.
 

@@ -109,8 +109,31 @@ export function editor(root, onSaved, onInteraction) {
     });
   }
 
+  function openPlan(plan) {
+    const input = key => el('input', { name: key, inputmode: 'numeric', value: plan[key].toLocaleString('en-US'), required: true });
+    const base = input('base'), goal = input('goal');
+    const rate = el('input', { name: 'rate', value: plan.perK, inputmode: 'decimal', required: true });
+    const start = el('input', { name: 'start', type: 'date', value: plan.start, required: true });
+    const end = el('input', { name: 'end', type: 'date', value: plan.end, required: true });
+    show('Follower plan', [
+      pair(field('Starting followers', base), field('Follower goal', goal)),
+      pair(field('Start date', start), field('Reach goal by', end)),
+      field('New follows per 1,000 views', rate),
+      el('p', { class: 'we-hint', text: 'Monthly estimates assume a steady pace and no unfollows. Changing the plan updates proposed targets only.' }),
+    ], () => {
+      const body = { base: count(base, 'Starting followers'), goal: count(goal, 'Follower goal', { target: true }),
+        start: start.value, end: end.value, perK: Number(rate.value) };
+      if (body.goal <= body.base) invalid(goal, 'Use a goal above your starting follower count.');
+      if (body.end <= body.start) invalid(end, 'Choose a deadline after the start date.');
+      if (!Number.isFinite(body.perK) || body.perK <= 0 || body.perK > 1000) invalid(rate, 'Use a rate above 0 and at most 1,000.');
+      return { path: '/api/workstreams/plan', method: 'PUT', body };
+    });
+  }
+
   function openMonth(month) {
     const monthName = new Date(`${month.key}-01T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const viewsLabel = month.from && !month.from.endsWith('-01')
+      ? 'Views since ' + new Date(month.from + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Views so far';
     const input = name => el('input', {
       name, inputmode: 'numeric', value: month[name]?.toLocaleString('en-US') ?? '', placeholder: 'Not set',
     });
@@ -143,7 +166,7 @@ export function editor(root, onSaved, onInteraction) {
       describeMetric();
     });
     show('Instagram', [
-      el('h3', { text: monthName }), pair(field('Views so far', views), field('Views goal', viewsTarget)),
+      el('h3', { text: monthName }), pair(field(viewsLabel, views), field('Views goal', viewsTarget)),
       field('Follower metric', kind), pair(progress, target), hint,
       month.proposed && el('label', { class: 'we-confirm' }, confirm, 'Confirm these targets'),
     ], () => {
@@ -159,13 +182,21 @@ export function editor(root, onSaved, onInteraction) {
       if (selected !== month.kind || 'follows' in body || 'followsTarget' in body) body.kind = selected;
       if (confirm.checked || 'viewsTarget' in body || 'followsTarget' in body || selected !== month.kind) {
         body.proposed = false;
+        if (month.proposed) {
+          body.viewsTarget = count(viewsTarget, 'Views goal', { target: true });
+          if (selected === month.kind) body.followsTarget = count(followsTarget, 'Follower goal', { target: true });
+        }
+      }
+      if (month.from && Object.keys(body).length) {
+        body.kind = selected;
+        if (!('proposed' in body)) body.proposed = month.proposed;
       }
       return { path: `/api/workstreams/month/${month.key}`, method: 'PUT', body };
     });
   }
 
   return {
-    openItem, openMonth,
+    openItem, openMonth, openPlan,
     busy: () => Boolean(current),
     destroy() { destroyed = true; close(); },
   };

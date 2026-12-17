@@ -1,6 +1,7 @@
 // The monitor rotates to this page after the three chart ranges. All work data stays on the PC.
 import { api, el, fmt, haptic, icon, toast } from '../../kit.js';
 import { editor } from './work-edit.js';
+import { pace, withPace } from './pace.js';
 
 const LABEL = { new: 'New follows', net: 'Net follower growth', total: 'Total followers' };
 const STATE = { active: 'In progress', waiting: 'Waiting', later: 'Later' };
@@ -14,41 +15,53 @@ function button(cls, label, action, ...children) {
 const add = (label, action) => button('add', label, action, icon('plus', { size: 23 }));
 const heading = (name, ...actions) => div('head', tag('h2', 'name', name), ...actions);
 
-function metric(name, value, goal, daysLeft, proposed, color, edit, monthDays) {
+function metric(name, value, goal, daysLeft, proposed, color, edit, monthDays, overall = null, cutoff = null) {
   const known = value !== null;
-  const ratio = known && goal ? value / goal : null;
+  const ratio = known && (overall || goal) ? value / (overall || goal) : null;
   let hint = 'Add a monthly target';
   if (!known && goal) hint = monthDays
-    ? num(Math.ceil(goal / monthDays)) + ' per day on average over the month'
+    ? num(Math.ceil(goal / monthDays)) + ' per day on average'
     : 'Enter your current follower count';
-  else if (ratio !== null) {
+  else if (known && goal) {
     const left = goal - value;
     hint = left <= 0 ? 'Target reached' : num(left) + ' left · ' + num(Math.ceil(left / daysLeft)) + ' per day';
   }
   const card = button('metric', 'Update ' + name, edit,
     div('metric-line', tag('span', 'metric-name', name),
-      ratio !== null && tag('span', 'percent', num(Math.floor(ratio * 100)) + '%')),
+      ratio !== null && tag('span', 'percent', num(Math.floor(ratio * 100)) + '%' + (overall ? ' of ' + num(overall) : ''))),
     div('amount', known ? num(value) : goal ? num(goal) : '—'),
-    div('target', goal ? (proposed ? 'Proposed target' : 'Target') + (known ? '  ' + num(goal) : '') : 'No target yet'),
+    div('target', goal ? (proposed ? 'Proposed ' : '') + (cutoff ? dateLabel(cutoff) + ' target' : (proposed ? 'target' : 'Target')) +
+      (known ? '  ' + num(goal) : '') : 'No target yet'),
     ratio !== null && div('track', el('div', { style: { width: Math.min(100, Math.max(0, ratio * 100)) + '%' } })),
     div('metric-hint', hint));
   card.style.setProperty('--metric', 'var(--s' + color + ')');
   return card;
 }
 
-function instagram(month, today, edit) {
+function instagram(month, today, edit, plan, run) {
   const dt = new Date(today + 'T12:00:00');
   const monthDays = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
-  const daysLeft = monthDays - dt.getDate() + 1;
+  const daysLeft = run ? Math.max(1, Math.min(run.days, run.cutoff - Date.parse(today + 'T00:00:00Z') / 86400000))
+    : monthDays - dt.getDate() + 1;
+  const period = run ? dateLabel(run.from) + ' – ' + dateLabel(run.through) : dt.toLocaleString('en-US', { month: 'long' });
   const rate = month.kind === 'new' && month.views > 0 && month.follows !== null
     ? (1000 * month.follows / month.views).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' follows per 1K views' : '';
   return tag('section', 'panel ws-growth',
     heading('Instagram', button('edit', 'Edit Instagram numbers', edit, icon('edit', { size: 20 }), 'Update')),
-    div('meta', dt.toLocaleString('en-US', { month: 'long' }) + ' · ' + daysLeft + (daysLeft === 1 ? ' day left' : ' days left')),
-    metric('Views', month.views, month.viewsTarget, daysLeft, month.proposed, 3, edit, monthDays),
-    metric(LABEL[month.kind], month.follows, month.followsTarget, daysLeft, month.proposed, 4, edit, month.kind === 'total' ? null : monthDays),
-    div('foot', rate || (month.views === null || month.follows === null ? 'Add your counts from Instagram Insights' : 'Manual update'),
+    div('meta', period + ' · ' + daysLeft + (daysLeft === 1 ? ' day left' : ' days left')),
+    metric('Views', month.views, month.viewsTarget, daysLeft, month.proposed, 3, edit, run?.days || monthDays),
+    metric(LABEL[month.kind], month.follows, month.followsTarget, daysLeft, month.proposed, 4, edit, month.kind === 'total' ? null : monthDays, month.kind === 'total' ? plan?.goal : null, run?.through),
+    div('foot', rate || (month.views === null ? 'Add views from Instagram Insights' : month.follows === null ? 'Add your follower count' : 'Manual update'),
       month.updated_at && (month.views !== null || month.follows !== null) && tag('small', 'updated', 'Edited ' + dateLabel(fmt.dayKey(new Date(month.updated_at))))));
+}
+
+function planCard(plan, run, edit) {
+  const deadline = new Date(plan.end + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const views = run && new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(run.averageViews);
+  return button('plan', 'Edit follower plan', edit,
+    div('plan-head', 'Follower plan', icon('edit', { size: 17 })),
+    div('plan-goal', num(plan.goal) + ' by ' + deadline),
+    div('note', run ? views + ' views · +' + num(run.averageFollows) + ' followers per month' : 'Outside this month · Edit dates'));
 }
 
 export function workstreams(root, board, interact) {
@@ -118,7 +131,9 @@ export function workstreams(root, board, interact) {
   }
 
   function render() {
-    const { items, month } = data;
+    const { items, plan } = data;
+    const run = pace(plan, data.month);
+    const month = { ...withPace(data.month, plan), from: run?.from };
     const complete = items.filter(i => i.status === 'done').reverse().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     const open = items.filter(i => i.status !== 'done');
     const projects = open.filter(i => i.lane === 'project');
@@ -135,6 +150,7 @@ export function workstreams(root, board, interact) {
         tag('span', 'caption', 'Videos'), add('Add a video', start('video'))),
       div('list', videos.map(row), other.map(row),
         !videos.length && !other.length && div('empty', 'No tasks planned')),
+      plan && planCard(plan, run, () => edit.openPlan(plan)),
       button('completed', 'Completed work', () => history.showModal(),
         'Completed · ' + complete.length, icon('chevron-right', { size: 17 })));
     const deals = tag('section', 'panel ws-brands',
@@ -151,7 +167,7 @@ export function workstreams(root, board, interact) {
     const scroll = Array.from(board.querySelectorAll('.ws-list,.ws-projects'), e => e.scrollTop);
     const focus = document.activeElement.closest('[data-item]');
     const cls = document.activeElement.className;
-    board.replaceChildren(div('panels', instagram(month, day, () => edit.openMonth(month)), content, deals), hardware);
+    board.replaceChildren(div('panels', instagram(month, day, () => edit.openMonth(month), plan, run), content, deals), hardware);
     board.querySelectorAll('.ws-list,.ws-projects').forEach((e, i) => { e.scrollTop = scroll[i] || 0; });
     history.replaceChildren(heading('Completed', button('edit', 'Close completed work', () => history.close(), 'Close')),
       list(complete, 'Nothing completed yet'));
