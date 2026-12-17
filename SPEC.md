@@ -605,6 +605,10 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   readings for the current day. Changes to targets alone never add observations.
   A proposed target is labeled until confirmed. New follows, net growth and total followers
   each retain their own values. A missing reading stays unknown. Daily pace includes today.
+- Total followers also show up to 30 prior days across month boundaries. A dated
+  import stays separate from manual entries and scheduled Apify readings. The latest
+  timestamped reading for each day wins. The expanded chart shows the change from
+  the previous day when available. The target line starts at the plan window.
 - Optional Apify updates use only the configured Instagram username. They run independently
   of the creator tracker. Connect, replace or pause in Work on the PC via localhost.
   The token lives in DATA/instagram/apify.key (0600), outside SQLite and the repository.

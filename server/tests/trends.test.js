@@ -32,3 +32,33 @@ test('a recorded zero survives, follower modes stay separate, missing data stays
   assert.deepEqual(empty[1].values, []);
   assert.equal(empty[1].start, null);
 });
+
+test('historical totals extend the chart without moving target checkpoints or changing views', async () => {
+  const { changeOnDay, checkpoint } = await import('../../web/apps/dashboard/trends.js');
+  const active = { ...month, autoViews: true, autoFollowers: true };
+  const daily = [
+    { day: '2032-01-31', followers: 800, source: 'import' },
+    { day: '2032-02-01', followers: 798, source: 'import' },
+    { day: '2032-02-19', followers: 999, source: 'import' },
+    { day: '2032-02-20', followers: 1001, source: 'import' },
+    { day: '2032-02-21', followers: 1021, source: 'apify' },
+    { day: '2032-02-22', followers: 1028, source: 'import' },
+    { day: '2032-02-23', followers: 1032, source: 'import' },
+  ];
+  const [views, full] = trends(active, plan, pace(plan, month), history, '2032-02-22', daily);
+  assert.equal(views.from, plan.start);
+  assert.deepEqual(views.values.map(v => v.value), [45]);
+  assert.deepEqual(full.values.map(v => v.value), [800, 798, 999, 1001, 1021, 1028]);
+  assert.equal(full.from, '2032-01-31');
+  assert.equal(full.values[0].x, 0);
+  assert.equal(full.paceX, full.values[2].x);
+  assert.equal(checkpoint(full, '2032-02-19'), null);
+  assert.equal(checkpoint(full, '2032-02-20'), 1010);
+  assert.equal(checkpoint(full, '2032-02-29'), 1100);
+  assert.equal(changeOnDay(full.values, 0), null);
+  assert.equal(changeOnDay(full.values, 1), -2);
+  assert.equal(changeOnDay(full.values, 2), null);
+  assert.equal(changeOnDay(full.values, 5), 7);
+  const net = trends({ ...month, kind: 'net' }, null, null, history, '2032-02-22', daily)[1];
+  assert.deepEqual(net.values.map(p => p.value), [-4]);
+});

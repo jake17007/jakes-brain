@@ -1,8 +1,10 @@
 // Dashboard workstreams and Instagram metrics. Independent of Tasks and Goals.
-//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month, plan, instagram, history, insights}
+//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month, plan, instagram, history, insights, followers}
 //         All items by id. History runs from the first of the selected month through today:
 //         manual [{day, views?, new?, net?, total?}], apify [{day, followers, views}].
 //         Missing days have no row. Apify views are cumulative observed gains, null on unsampled days.
+//         followers [{day, followers, source, taken}] gives the latest daily total over the last
+//         30 calendar days plus today. Imported and Apify samples take priority over manual totals.
 //   PUT   /api/workstreams/insights/:day {views30, views14?} -> {insights}. An Instagram-only
 //         rolling snapshot as of YYYY-MM-DD. Never added to progress. Send {views30:null} to remove.
 //   PUT   /api/workstreams/plan {start, end, base, goal, perK} -> {plan}. Dates are YYYY-MM-DD,
@@ -119,6 +121,15 @@ export default {
     sql: `CREATE TABLE workstreams_insights (
       day TEXT PRIMARY KEY, views30 INTEGER NOT NULL, views14 INTEGER
     );`,
+  }, {
+    id: 'workstreams-6',
+    sql: `CREATE TABLE workstreams_follower_history (
+      username TEXT NOT NULL,
+      day TEXT NOT NULL,
+      followers INTEGER NOT NULL CHECK (followers >= 0),
+      taken TEXT NOT NULL,
+      PRIMARY KEY (username, day)
+    );`,
   }],
   register(r, ctx) {
     const { db } = ctx;
@@ -140,6 +151,24 @@ export default {
     const clearReading = db.prepare('DELETE FROM workstreams_manual WHERE day = ? AND metric = ?');
     const recent = db.prepare(`SELECT day, views14, views30 FROM workstreams_insights
       WHERE day <= ? AND day > date(?, '-30 days') ORDER BY day DESC LIMIT 1`);
+    // Compare timestamps as instants so ISO strings with and without milliseconds sort together.
+    // Local day keys retain the calendar boundary even when the UTC timestamp falls a day later.
+    const followerSeries = db.prepare(`
+      WITH samples AS (
+        SELECT day, followers, 'import' AS source, taken FROM workstreams_follower_history
+          WHERE username = :username AND day BETWEEN date(:today, '-30 days') AND :today
+        UNION ALL
+        SELECT day, followers, 'apify', taken FROM workstreams_readings
+          WHERE username = :username AND day BETWEEN date(:today, '-30 days') AND :today
+        UNION ALL
+        SELECT day, value, 'manual', NULL FROM workstreams_manual
+          WHERE metric = 'total' AND day BETWEEN date(:today, '-30 days') AND :today
+      ), ranked AS (
+        SELECT *, ROW_NUMBER() OVER (
+          PARTITION BY day ORDER BY julianday(taken) DESC, source = 'apify' DESC
+        ) AS position FROM samples
+      )
+      SELECT day, followers, source, taken FROM ranked WHERE position = 1 ORDER BY day`);
 
     // A target edit or a change of display mode is not a new measurement. Clearing a field
     // removes only this day's value, leaving earlier observations and other metrics intact.
@@ -197,6 +226,7 @@ export default {
       if (ig) result.instagram = ig.status(req, today, activePlan);
       result.history = history(today, activePlan, result.instagram?.username);
       result.insights = recent.get(today, today) ?? null;
+      result.followers = followerSeries.all({ today, username: result.instagram?.username ?? null });
       return result;
     });
 

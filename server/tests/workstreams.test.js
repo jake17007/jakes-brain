@@ -5,13 +5,14 @@ import { Readable } from 'node:stream';
 import { createRouter } from '../router.js';
 import work from '../apps/workstreams.js';
 
-function fixture(t, { beforeHistory, context } = {}) {
+function fixture(t, { beforeHistory, seed, context } = {}) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   for (const { id, sql } of work.migrations) {
     if (id === 'workstreams-4') beforeHistory?.(db);
     db.exec(sql);
   }
+  seed?.(db);
   const router = createRouter({ log: { error() {} } });
   work.register(router, { db, ...context });
   return async function call(route, method = 'GET', body) {
@@ -231,4 +232,54 @@ test('rolling Insights never inflate the calendar-month series or cross into an 
   assert.equal((await read('2030-05-22')).insights, null);
   await save({ views30: null });
   assert.equal((await read('2030-04-23')).insights, null);
+});
+
+test('follower totals span 30 calendar days plus today and rank each account’s readings by time', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const call = fixture(t, {
+    context: { dataDir: '/dev/null', cfg: { tracker: { username: '@Sample' } } },
+    seed(db) {
+      const imported = db.prepare('INSERT INTO workstreams_follower_history VALUES (?, ?, ?, ?)');
+      const synced = db.prepare('INSERT INTO workstreams_readings VALUES (?, ?, ?, ?, NULL, 0)');
+      const manual = db.prepare("INSERT INTO workstreams_manual VALUES (?, 'total', ?)");
+      imported.run('sample', '2032-02-13', 98, '2032-02-13T12:00:00Z');
+      imported.run('sample', '2032-02-14', 100, '2032-02-15T02:00:00Z');
+      manual.run('2032-02-29', 101);
+      synced.run('sample', '2032-02-29T12:00:00.000Z', '2032-02-29', 109);
+      imported.run('sample', '2032-02-29', 106, '2032-02-29T20:00:00Z');
+      imported.run('sample', '2032-03-01', 110, '2032-03-01T13:00:00Z');
+      synced.run('sample', '2032-03-01T13:00:00.250Z', '2032-03-01', 112);
+      synced.run('sample', '2032-03-01T10:00:00.000Z', '2032-03-01', 113);
+      imported.run('other', '2032-03-01', 999, '2032-03-01T14:00:00Z');
+      synced.run('other', '2032-03-03T11:00:00.000Z', '2032-03-03', 980);
+      manual.run('2032-03-10', 115);
+      imported.run('sample', '2032-03-15', 116, '2032-03-15T18:30:00Z');
+      manual.run('2032-03-16', 118);
+    },
+  });
+  const result = (await call('?today=2032-03-15')).body;
+  assert.deepEqual(result.followers, [
+    { day: '2032-02-14', followers: 100, source: 'import', taken: '2032-02-15T02:00:00Z' },
+    { day: '2032-02-29', followers: 106, source: 'import', taken: '2032-02-29T20:00:00Z' },
+    { day: '2032-03-01', followers: 112, source: 'apify', taken: '2032-03-01T13:00:00.250Z' },
+    { day: '2032-03-10', followers: 115, source: 'manual', taken: null },
+    { day: '2032-03-15', followers: 116, source: 'import', taken: '2032-03-15T18:30:00Z' },
+  ]);
+  assert.deepEqual(result.history.apify, [{ day: '2032-03-01', followers: 112, views: null }]);
+  assert.equal(result.instagram.followers, 112);
+  assert.equal(result.month.follows, null);
+});
+
+test('without an Instagram account only manual absolute totals are available', async t => {
+  const call = fixture(t, { seed(db) {
+    db.exec(`
+      INSERT INTO workstreams_follower_history VALUES ('sample', '2030-12-31', 41, '2030-12-31T13:00:00Z');
+      INSERT INTO workstreams_readings VALUES ('sample', '2031-01-01T12:00:00Z', '2031-01-01', 42, 0, 1);
+      INSERT INTO workstreams_manual VALUES ('2030-12-31', 'total', 0), ('2031-01-01', 'net', -1),
+        ('2031-01-02', 'views', 200), ('2031-01-02', 'new', 5);`);
+  } });
+  assert.deepEqual((await call('?today=2031-01-02')).body.followers, [
+    { day: '2030-12-31', followers: 0, source: 'manual', taken: null },
+  ]);
+  assert.deepEqual((await call('?today=2031-01-31')).body.followers, []);
 });

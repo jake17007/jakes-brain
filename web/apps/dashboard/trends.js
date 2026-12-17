@@ -6,7 +6,7 @@ const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFract
 const count = n => n.toLocaleString('en-US');
 const pct = n => n + '%';
 
-export function trends(month, plan, run, history, today) {
+export function trends(month, plan, run, history, today, dailyFollowers = []) {
   const first = day(month.key + '-01');
   const next = new Date(first * 86400000);
   next.setUTCMonth(next.getUTCMonth() + 1);
@@ -31,16 +31,41 @@ export function trends(month, plan, run, history, today) {
     if (total) add(auto, 'followers');
     if (!active || total) add(manual, key);
     if (active) add(auto, total ? 'followers' : 'views');
-    const values = [...points].sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, value]) => ({ date, value, x: (day(date) - day(from) + 1) / days }));
+    // Only the absolute follower count can carry across calendar months.
+    // Leave the original pacing window intact even when the plot starts earlier.
+    if (total) {
+      for (const row of dailyFollowers) {
+        if (row.day > through || row.day > today || !Number.isSafeInteger(row.followers)) continue;
+        if (row.day < from || row.source === 'import' || active || !points.has(row.day)) {
+          points.set(row.day, row.followers);
+        }
+      }
+    }
+    const ordered = [...points].sort(([a], [b]) => a.localeCompare(b));
+    const left = ordered[0]?.[0] < from ? ordered[0][0] : from;
+    const axisStart = Math.min(day(left), day(from) - 1);
+    const span = day(through) - axisStart;
+    const values = ordered.map(([date, value]) => ({ date, value, x: (day(date) - axisStart) / span }));
     let start = 0;
     if (total) {
       start = run ? Math.round(plan.base + (plan.goal - plan.base) *
         (day(from) - day(plan.start)) / (day(plan.end) - day(plan.start))) : values[0]?.value ?? null;
     }
-    return { from, through, days, values, start, target, total, actual: active };
+    return { from: left, through, days, values, start, target, total, actual: active,
+      planFrom: from, paceX: (day(from) - 1 - axisStart) / span };
   }
   return [line('views', month.autoViews, month.viewsTarget), line(month.kind, month.autoFollowers, month.followsTarget)];
+}
+
+export function checkpoint(series, date) {
+  const { planFrom, days, start, target } = series;
+  if (date < planFrom || start == null || target == null) return null;
+  return Math.round(start + (target - start) * (day(date) - day(planFrom) + 1) / days);
+}
+
+export function changeOnDay(values, index) {
+  if (!index || day(values[index].date) - day(values[index - 1].date) !== 1) return null;
+  return values[index].value - values[index - 1].value;
 }
 
 function svgTag(name, attrs) {
@@ -56,7 +81,7 @@ function label(cls, text) {
 }
 
 export function chart(series, name) {
-  const { from, through, values, start, target, days } = series;
+  const { from, through, values, start, target } = series;
   const data = values.map(p => p.value);
   if (target != null) data.push(target);
   if (start != null && target != null) data.push(start);
@@ -69,7 +94,7 @@ export function chart(series, name) {
   const svg = svgTag('svg', { viewBox: '0 0 400 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   const path = (cls, d) => svg.append(svgTag('path', { class: cls, d, 'vector-effect': 'non-scaling-stroke', fill: 'none' }));
   path('ws-gridline', 'M0 0 H400 M0 50 H400 M0 100 H400');
-  if (target != null) path('ws-pace', 'M0 ' + y(start ?? target) + ' L400 ' + y(target));
+  if (target != null) path('ws-pace', 'M' + series.paceX * 400 + ' ' + y(start ?? target) + ' L400 ' + y(target));
   if (values.length > 1) path('ws-actual', values.map((p, i) => (i ? 'L' : 'M') + p.x * 400 + ' ' + y(p.value)).join(' '));
   plot.append(svg);
   for (const p of values) {
@@ -83,7 +108,7 @@ export function chart(series, name) {
   axis.append(label('top', short.format(hi)), label('bottom', short.format(lo)));
   const dates = label('dates', '');
   dates.append(label('first', stamp(from)), label('key', target != null ? 'Target pace' : 'Actual'),
-    label('end', days === 1 ? '' : stamp(through)));
+    label('end', from === through ? '' : stamp(through)));
   holder.append(axis, plot, dates);
   holder.setAttribute('role', 'img');
   holder.setAttribute('aria-label', name + ', ' + stamp(from) + ' to ' + stamp(through) + '. ' +

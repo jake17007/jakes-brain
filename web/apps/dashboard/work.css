@@ -171,6 +171,7 @@
   width: 6px; height: 6px; background: var(--metric);
 }
 .app-dashboard .ws-dot:last-child { width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--card); }
+.app-dashboard .ws-growth .ws-plot:has(.ws-dot:nth-of-type(18)) .ws-dot:not(:last-child) { width: 3px; height: 3px; }
 .app-dashboard .ws-dates { grid-column: 2; display: flex; justify-content: space-between; }
 .app-dashboard .ws-key { display: flex; gap: 5px; align-items: center; }
 .app-dashboard .ws-key::before { content: ''; width: 1.4em; border-top: 2px dashed currentColor; }
@@ -203,4 +204,7 @@
   .app-dashboard .ws-plot { height: 84px; }
   .app-dashboard .ws-metric { padding: 18px 0; }
   .app-dashboard .ws-dates { font-size: 12px; }
+}
+@media (max-width: 460px) {
+  .app-dashboard .ws-detail .ws-day { font-size: clamp(12px, 3.6vw, 15px); }
 }
