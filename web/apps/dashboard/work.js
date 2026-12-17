@@ -30,6 +30,7 @@ function metric(name, series, value, daysLeft, proposed, color, expand, monthDay
   }
   const card = button('metric', 'View ' + name + ' chart', () => expand(series, name, color),
     div('metric-line', tag('span', 'metric-name', name),
+      series.reference && !known && tag('span', 'percent', num(series.reference.views30) + ' · 30d to ' + dateLabel(series.reference.day)),
       ratio !== null && tag('span', 'percent', num(Math.floor(ratio * 100)) + '%' + (overall ? ' of ' + num(overall) : ''))),
     div('reading', div('amount', known ? num(value) : goal ? num(goal) : '—'),
       div('target', goal ? (proposed ? 'Proposed ' : '') + (cutoff ? dateLabel(cutoff) + ' target' : (proposed ? 'target' : 'Target')) +
@@ -54,8 +55,9 @@ function syncFooter(sync, setup) {
   return div('foot ws-sync-row', status, stamp && tag('small', 'updated', 'Last ' + stamp));
 }
 
-function instagram(month, today, edit, plan, run, sync, setup, history, expand) {
-  const [views, followers] = trends(month, plan, run, history, today);
+function instagram(month, today, edit, plan, run, sync, setup, data, expand) {
+  const [views, followers] = trends(month, plan, run, data.history, today);
+  views.reference = data.insights;
   const dt = new Date(today + 'T12:00:00');
   const monthDays = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
   const daysLeft = run ? Math.max(1, Math.min(run.days, run.cutoff - Date.parse(today + 'T00:00:00Z') / 86400000))
@@ -94,7 +96,7 @@ export function workstreams(root, board, interact) {
   }
 
   function expand(series, name, color) {
-    const { values, start, target, actual } = series;
+    const { values, start, target, actual, reference } = series;
     detail.setAttribute('aria-label', name + ' chart');
     detail.style.setProperty('--metric', 'var(--s' + color + ')');
     const rows = values.slice().reverse().map(p => {
@@ -105,6 +107,9 @@ export function workstreams(root, board, interact) {
       div('note', actual && color === 3 ? 'Estimated increases in public plays across up to 12 recent Reels. Instagram Insights covers more activity.'
         : 'One reading per day. Missing days have no marker.'),
       chart(series, name),
+      reference && div('reference', 'Instagram only · ' + dateLabel(reference.day),
+        div('note', (reference.views14 != null ? num(reference.views14) + ' in 14 days · ' : '') +
+          num(reference.views30) + ' in 30 days')),
       div('day ws-columns', 'Date', tag('span', 'col', 'Actual'), start != null && target != null && tag('span', 'col', 'Target pace')),
       div('list', rows.length ? rows : div('empty', 'No readings yet. Use Update to enter your first count.')));
     detail.showModal();
@@ -219,7 +224,7 @@ export function workstreams(root, board, interact) {
     const scroll = Array.from(board.querySelectorAll('.ws-list,.ws-projects'), e => e.scrollTop);
     const focus = document.activeElement.closest('[data-item]');
     const cls = document.activeElement.className;
-    board.replaceChildren(div('panels', instagram(month, day, () => edit.openMonth(month), plan, run, sync, () => edit.openApify(sync), data.history, expand), content, deals), hardware);
+    board.replaceChildren(div('panels', instagram(month, day, () => edit.openMonth(month), plan, run, sync, () => edit.openApify(sync), data, expand), content, deals), hardware);
     board.querySelectorAll('.ws-list,.ws-projects').forEach((e, i) => { e.scrollTop = scroll[i] || 0; });
     history.replaceChildren(heading('Completed', button('edit', 'Close completed work', () => history.close(), 'Close')),
       list(complete, 'Nothing completed yet'));

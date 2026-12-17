@@ -614,6 +614,8 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   Refreshing the screen reads cached data only. Followers are public totals. Plays are
   estimated increases on up to 12 recent Reels, recorded on the day observed. Older Reels
   start at their first observed count. Private Insights and public plays remain separate.
+- A dated 30-day Instagram-only Insights snapshot is shown for comparison for up to
+  30 days. Tap Views for the optional 14-day total. Neither is calendar-month progress.
 - The optional follower plan in workstreams_plan uses the starting count, final count,
   date range and follows per thousand views. The Work view proposes checkpoints using
   only the days in each month within the plan, including a partial first and last month.

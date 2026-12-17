@@ -1,8 +1,10 @@
 // Dashboard workstreams and Instagram metrics. Independent of Tasks and Goals.
-//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month, plan, instagram, history}
+//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month, plan, instagram, history, insights}
 //         All items by id. History runs from the first of the selected month through today:
 //         manual [{day, views?, new?, net?, total?}], apify [{day, followers, views}].
 //         Missing days have no row. Apify views are cumulative observed gains, null on unsampled days.
+//   PUT   /api/workstreams/insights/:day {views30, views14?} -> {insights}. An Instagram-only
+//         rolling snapshot as of YYYY-MM-DD. Never added to progress. Send {views30:null} to remove.
 //   PUT   /api/workstreams/plan {start, end, base, goal, perK} -> {plan}. Dates are YYYY-MM-DD,
 //         start inclusive and end exclusive. base and goal are follower totals, perK is follows per
 //         1,000 views. Send {enabled:false} to clear this plan. The default is null.
@@ -112,6 +114,11 @@ export default {
         SELECT date(m.updated_at, 'localtime'), f.kind, f.follows
         FROM workstreams_months m JOIN workstreams_follows f ON f.key = m.key
         WHERE f.follows IS NOT NULL AND strftime('%Y-%m', m.updated_at, 'localtime') = m.key;`,
+  }, {
+    id: 'workstreams-5',
+    sql: `CREATE TABLE workstreams_insights (
+      day TEXT PRIMARY KEY, views30 INTEGER NOT NULL, views14 INTEGER
+    );`,
   }],
   register(r, ctx) {
     const { db } = ctx;
@@ -131,6 +138,8 @@ export default {
     const saveReading = db.prepare(`INSERT INTO workstreams_manual (day, metric, value) VALUES (?, ?, ?)
       ON CONFLICT(day, metric) DO UPDATE SET value = excluded.value`);
     const clearReading = db.prepare('DELETE FROM workstreams_manual WHERE day = ? AND metric = ?');
+    const recent = db.prepare(`SELECT day, views14, views30 FROM workstreams_insights
+      WHERE day <= ? AND day > date(?, '-30 days') ORDER BY day DESC LIMIT 1`);
 
     // A target edit or a change of display mode is not a new measurement. Clearing a field
     // removes only this day's value, leaving earlier observations and other metrics intact.
@@ -187,7 +196,25 @@ export default {
       const result = { items: items.all(), month: readMonth(today.slice(0, 7)), plan: activePlan };
       if (ig) result.instagram = ig.status(req, today, activePlan);
       result.history = history(today, activePlan, result.instagram?.username);
+      result.insights = recent.get(today, today) ?? null;
       return result;
+    });
+
+    r.put('/api/workstreams/insights/:day', async (req, res, { params }) => {
+      const date = day(params.day, 'day');
+      const { views30, views14 = null } = await readFields(req, ['views30', 'views14']);
+      const valid = value => Number.isSafeInteger(value) && value >= 0;
+      if (!date || (views30 !== null && !valid(views30)) ||
+          (views14 !== null && (!valid(views14) || views30 === null || views14 > views30))) {
+        throw new HttpError(400, 'Use whole Instagram counts with 14-day views at most the 30-day total.');
+      }
+      if (views30 === null) {
+        db.prepare('DELETE FROM workstreams_insights WHERE day = ?').run(date);
+        return { insights: null };
+      }
+      db.prepare(`INSERT INTO workstreams_insights VALUES (?, ?, ?)
+        ON CONFLICT(day) DO UPDATE SET views30 = excluded.views30, views14 = excluded.views14`).run(date, views30, views14);
+      return { insights: { day: date, views30, views14 } };
     });
 
     r.put('/api/workstreams/plan', async (req) => {

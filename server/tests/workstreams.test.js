@@ -213,3 +213,22 @@ test('Apify history uses latest daily totals and cumulative plays only on sample
   assert.deepEqual(result.history.manual, []);
   assert.deepEqual((await read('2030-05-01')).history.apify, []);
 });
+
+test('rolling Insights never inflate the calendar-month series or cross into an earlier day', async t => {
+  const call = fixture(t);
+  const read = async date => (await call('?today=' + date)).body;
+  const save = body => call('/insights/2030-04-22', 'PUT', body);
+  for (const bad of [{ views30: -3 }, { views30: 12, views14: 13 }, { views14: 2 }, { views30: null, views14: 1 }]) {
+    assert.equal((await save(bad)).status, 400);
+  }
+  const data = { views14: 8000, views30: 12000 };
+  assert.equal((await save(data)).status, 200);
+  const latest = await read('2030-04-23');
+  assert.deepEqual(latest.insights, { day: '2030-04-22', ...data });
+  assert.equal(latest.month.views, null);
+  assert.deepEqual(latest.history, { manual: [], apify: [] });
+  assert.equal((await read('2030-04-21')).insights, null);
+  assert.equal((await read('2030-05-22')).insights, null);
+  await save({ views30: null });
+  assert.equal((await read('2030-04-23')).insights, null);
+});

@@ -184,6 +184,8 @@
 .app-dashboard .ws-day span, .app-dashboard .ws-value { text-align: right; }
 .app-dashboard .ws-columns { font-size: 14px; color: var(--muted); }
 .app-dashboard .ws-expected { color: var(--muted); }
+.app-dashboard .ws-reference { background: var(--fill); border-radius: 12px; padding: 10px 14px; font-size: 15px; font-weight: 600; }
+.app-dashboard .ws-reference .ws-note { font-weight: 450; }
 @media (min-width: 1000px) and (max-height: 805px) {
   .app-dashboard .ws-plot { height: 5.7vh; }
   .app-dashboard .ws-metric { padding: 5px 0; }
