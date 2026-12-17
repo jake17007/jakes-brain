@@ -1,0 +1,93 @@
+// Stored dates are calendar days. Keep the x-axis independent of DST.
+const day = iso => Date.parse(iso + 'T00:00:00Z') / 86400000;
+const date = n => new Date(n * 86400000).toISOString().slice(0, 10);
+const stamp = s => new Date(s + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+const count = n => n.toLocaleString('en-US');
+const pct = n => n + '%';
+
+export function trends(month, plan, run, history, today) {
+  const first = day(month.key + '-01');
+  const next = new Date(first * 86400000);
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  const from = run?.from || date(first);
+  const through = run?.through || date(+next / 86400000 - 1);
+  const days = day(through) - day(from) + 1;
+  const manual = history?.manual || [];
+  const auto = history?.apify || [];
+
+  function line(key, active, target) {
+    const total = key === 'total';
+    const points = new Map();
+    function add(rows, field) {
+      for (const row of rows) {
+        if (row.day >= from && row.day <= through && row.day <= today && Number.isFinite(row[field])) {
+          points.set(row.day, row[field]);
+        }
+      }
+    }
+    // Both sources count the same total followers. Private Insights and the
+    // public Reels sample have different coverage and must never be spliced.
+    if (total) add(auto, 'followers');
+    if (!active || total) add(manual, key);
+    if (active) add(auto, total ? 'followers' : 'views');
+    const values = [...points].sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, value]) => ({ date, value, x: (day(date) - day(from) + 1) / days }));
+    let start = 0;
+    if (total) {
+      start = run ? Math.round(plan.base + (plan.goal - plan.base) *
+        (day(from) - day(plan.start)) / (day(plan.end) - day(plan.start))) : values[0]?.value ?? null;
+    }
+    return { from, through, days, values, start, target, total, actual: active };
+  }
+  return [line('views', month.autoViews, month.viewsTarget), line(month.kind, month.autoFollowers, month.followsTarget)];
+}
+
+function svgTag(name, attrs) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+function label(cls, text) {
+  const node = document.createElement('span');
+  node.className = 'ws-' + cls;
+  node.textContent = text;
+  return node;
+}
+
+export function chart(series, name) {
+  const { from, through, values, start, target, days } = series;
+  const data = values.map(p => p.value);
+  if (target != null) data.push(target);
+  if (start != null && target != null) data.push(start);
+  const holder = label('chart', '');
+  if (!data.length) return label('empty-chart', 'No readings yet');
+  let lo = Math.min(...data), hi = Math.max(...data);
+  if (lo === hi) { const pad = Math.max(1, Math.ceil(hi * .01)); lo -= pad; hi += pad; }
+  const y = n => 100 - (n - lo) * 100 / (hi - lo);
+  const plot = label('plot', '');
+  const svg = svgTag('svg', { viewBox: '0 0 400 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+  const path = (cls, d) => svg.append(svgTag('path', { class: cls, d, 'vector-effect': 'non-scaling-stroke', fill: 'none' }));
+  path('ws-gridline', 'M0 0 H400 M0 50 H400 M0 100 H400');
+  if (target != null) path('ws-pace', 'M0 ' + y(start ?? target) + ' L400 ' + y(target));
+  if (values.length > 1) path('ws-actual', values.map((p, i) => (i ? 'L' : 'M') + p.x * 400 + ' ' + y(p.value)).join(' '));
+  plot.append(svg);
+  for (const p of values) {
+    const point = label('dot', '');
+    point.style.left = pct(p.x * 100);
+    point.style.top = pct(y(p.value));
+    point.title = stamp(p.date) + ' · ' + count(p.value);
+    plot.append(point);
+  }
+  const axis = label('axis', '');
+  axis.append(label('top', short.format(hi)), label('bottom', short.format(lo)));
+  const dates = label('dates', '');
+  dates.append(label('first', stamp(from)), label('key', target != null ? 'Target pace' : 'Actual'),
+    label('end', days === 1 ? '' : stamp(through)));
+  holder.append(axis, plot, dates);
+  holder.setAttribute('role', 'img');
+  holder.setAttribute('aria-label', name + ', ' + stamp(from) + ' to ' + stamp(through) + '. ' +
+    (values.length ? values.map(p => stamp(p.date) + ' ' + count(p.value)).join(', ') : 'No readings yet') +
+    (target != null ? '. Target ' + count(target) : ''));
+  return holder;
+}

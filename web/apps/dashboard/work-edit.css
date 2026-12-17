@@ -81,6 +81,17 @@
 .app-dashboard .work-edit input[type="checkbox"] { width: 21px; height: 21px; margin: 0; accent-color: var(--s3); }
 .app-dashboard .work-edit .we-error { margin: 14px 18px 0; color: color-mix(in srgb, var(--red) 75%, var(--text)); font-size: 14px; }
 .app-dashboard .work-edit .we-error:empty { display: none; }
+.app-dashboard .work-edit .we-apify-info { margin: 0; font-size: 15px; line-height: 1.45; }
+.app-dashboard .work-edit .we-apify-help { margin-bottom: -8px; }
+.app-dashboard .work-edit .we-apify-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--s3);
+  font-size: 15px;
+  font-weight: 550;
+}
+.app-dashboard .work-edit fieldset:has(.we-apify-info) label:has(:disabled) { opacity: 0.64; }
 
 @media (max-width: 360px) {
   .app-dashboard .work-edit .we-pair { grid-template-columns: minmax(0, 1fr); }

@@ -5,12 +5,15 @@ import { Readable } from 'node:stream';
 import { createRouter } from '../router.js';
 import work from '../apps/workstreams.js';
 
-function fixture(t) {
+function fixture(t, { beforeHistory, context } = {}) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  for (const { sql } of work.migrations) db.exec(sql);
+  for (const { id, sql } of work.migrations) {
+    if (id === 'workstreams-4') beforeHistory?.(db);
+    db.exec(sql);
+  }
   const router = createRouter({ log: { error() {} } });
-  work.register(router, { db });
+  work.register(router, { db, ...context });
   return async function call(route, method = 'GET', body) {
     const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
     req.method = method;
@@ -123,4 +126,90 @@ test('daily pace covers a partial first month, leap day and the final day withou
   const custom = { key: '2028-02', updated_at: 'saved', viewsTarget: 100, proposed: false };
   assert.deepEqual(withPace(custom, plan), custom);
   assert.equal(withPace({ key: '2028-02' }, plan).kind, 'total');
+});
+
+test('history migration keeps local baseline readings only within the matching month', async t => {
+  const call = fixture(t, { beforeHistory(db) {
+    const updated = new Date('2030-04-30T23:50:00').toISOString();
+    const month = db.prepare('INSERT INTO workstreams_months (key, views, kind, updated_at) VALUES (?, ?, ?, ?)');
+    const counts = db.prepare('INSERT INTO workstreams_follows (key, kind, follows) VALUES (?, ?, ?)');
+    month.run('2030-04', 0, 'total', updated);
+    counts.run('2030-04', 'total', 540);
+    counts.run('2030-04', 'new', null);
+    month.run('2030-05', 700, 'net', updated);
+    counts.run('2030-05', 'net', 4);
+  } });
+  const get = async day => (await call('?today=' + day)).body.history;
+  assert.deepEqual(await get('2030-04-29'), { manual: [], apify: [] });
+  assert.deepEqual((await get('2030-04-30')).manual, [{ day: '2030-04-30', views: 0, total: 540 }]);
+  assert.deepEqual((await get('2030-05-31')).manual, []);
+  assert.equal((await call('?today=2030-05-31')).body.month.follows, 4);
+});
+
+test('manual history records only supplied measurements and keeps the last value per day and kind', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2030-04-05T12:00:00') });
+  const call = fixture(t);
+  const save = async (body, key = '2030-04') => assert.equal((await call('/month/' + key, 'PUT', body)).status, 200);
+  const read = async day => (await call('?today=' + day)).body.history.manual;
+  await save({ viewsTarget: 200, followsTarget: 4, proposed: true });
+  await save({ kind: 'net', proposed: false });
+  assert.deepEqual(await read('2030-04-05'), []);
+  await save({ follows: -2, views: 15 });
+  await save({ views: 24 });
+  await save({ kind: 'new', follows: 0 });
+  await save({ kind: 'total', follows: 122 });
+  const first = { day: '2030-04-05', views: 24, total: 122, net: -2, new: 0 };
+  assert.deepEqual(await read('2030-04-05'), [first]);
+  t.mock.timers.setTime(Date.parse('2030-04-07T10:00:00'));
+  await save({ viewsTarget: 400, kind: 'net' });
+  assert.deepEqual(await read('2030-04-07'), [first]);
+  await save({ follows: -1 });
+  await save({ views: 45 });
+  await save({ follows: null });
+  assert.deepEqual(await read('2030-04-06'), [first]);
+  assert.deepEqual(await read('2030-04-07'), [first, { day: '2030-04-07', views: 45 }]);
+  await save({ views: 900, kind: 'total', follows: 150 }, '2030-03');
+  assert.deepEqual(await read('2030-03-31'), []);
+  assert.deepEqual(await read('2030-04-07'), [first, { day: '2030-04-07', views: 45 }]);
+});
+
+test('Apify history uses latest daily totals and cumulative plays only on sampled days in the plan window', async t => {
+  // No elapsed time, no credential, no real scheduler or network access.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const call = fixture(t, {
+    context: { dataDir: '/dev/null', cfg: { tracker: { username: 'sample' } } },
+    beforeHistory(db) {
+      const insert = db.prepare('INSERT INTO workstreams_readings VALUES (?, ?, ?, ?, ?, ?)');
+      const add = (day, time, count, plays, name = 'sample') =>
+        insert.run(name, day + 'T' + time + ':00Z', day, count, plays, plays === null ? 0 : 1);
+      add('2030-03-31', '22:00', 90, 600);
+      add('2030-04-01', '12:00', 100, 40);
+      add('2030-04-02', '18:00', 110, 7);
+      add('2030-04-02', '12:00', 111, 20);
+      add('2030-04-02', '23:00', 109, null);
+      add('2030-04-03', '09:00', 111, null);
+      add('2030-04-04', '13:00', 500, 900, 'other');
+      add('2030-04-05', '13:00', 112, 0);
+      add('2030-04-06', '13:00', 119, 10);
+      add('2030-04-07', '13:00', 121, 15);
+    },
+  });
+  const read = async day => (await call('?today=' + day)).body;
+  assert.deepEqual((await read('2030-04-02')).history.apify, [
+    { day: '2030-04-01', followers: 100, views: 40 },
+    { day: '2030-04-02', followers: 109, views: 67 },
+  ]);
+  await call('/plan', 'PUT', { start: '2030-04-02', end: '2030-04-07', base: 100, goal: 200, perK: 2 });
+  const result = await read('2030-04-07');
+  assert.deepEqual(result.history.apify, [
+    { day: '2030-04-01', followers: 100, views: null },
+    { day: '2030-04-02', followers: 109, views: 27 },
+    { day: '2030-04-03', followers: 111, views: null },
+    { day: '2030-04-05', followers: 112, views: 27 },
+    { day: '2030-04-06', followers: 119, views: 37 },
+    { day: '2030-04-07', followers: 121, views: null },
+  ]);
+  assert.equal(result.instagram.views, 37);
+  assert.deepEqual(result.history.manual, []);
+  assert.deepEqual((await read('2030-05-01')).history.apify, []);
 });

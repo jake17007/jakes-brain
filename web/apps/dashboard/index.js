@@ -55,11 +55,12 @@ export default {
     root.classList.add('full-bleed');
     const clock = el('div', { class: 'db-clock', 'aria-hidden': 'true' });
     const toggle = kit.navButton({ label: 'Work', onClick: () => page(!s.showWork, true) });
+    const countdown = el('span', { class: 'db-countdown', 'aria-hidden': 'true' });
     toggle.classList.add('db-switch');
     const bar = navbar({ title: '', right: [toggle, clock] });
     const work = el('div', { class: 'db-work', hidden: true });
     const els = {
-      bar, clock, work, toggle,
+      bar, clock, work, toggle, countdown,
       today: el('section', { class: 'db-card db-today', 'aria-label': 'Today' }),
       body: el('section', { class: 'db-card db-body', 'aria-label': 'Body' }),
       bodyCharts: [],
@@ -77,7 +78,11 @@ export default {
     s.monitor = matchMedia('(min-width: 1000px) and (min-height: 620px)');
     s.work = workstreams(root, work, () => hold(HOLD_AFTER_CLICK_MS));
     s.showWork = false;
-    if (sub === 'work') page(true, true);
+    if (sub === 'work') {
+      s.nextAt = s.cycleStart + WORK_MS;
+      page(true);
+    } else updateSwitch();
+    listen(s.monitor, 'change', updateSwitch);
     listen(work, 'pointermove', () => hold(HOLD_AFTER_HOVER_MS));
     const usingWork = () => { s.automatic = false; hold(HOLD_AFTER_CLICK_MS); };
     listen(work, 'keydown', usingWork);
@@ -197,7 +202,7 @@ function renderVoice(voice) {
   const box = s.els.voice;
   if (voice.missing) return box.replaceChildren(label('Hey Claude'), note('The voice assistant is not reporting in.'));
   const live = ['listening', 'thinking', 'speaking', 'followup'].includes(voice.state);
-  if (live && s.showWork && s.automatic && !s.work.busy()) page(false);
+  if (live && s.monitor.matches && s.showWork && s.automatic && !s.work.busy()) page(false);
   const head = el('div', { class: 'db-head' }, label('Hey Claude'),
     el('div', { class: `db-voice-state${live ? ' live' : ''}${voice.state === 'off' ? ' off' : ''}` },
       el('i', { class: 'db-voice-dot' }), VOICE_STATES[voice.state] || 'Ready'));
@@ -225,7 +230,7 @@ function page(work, byHand = false) {
   s.automatic = !byHand;
   els.work.hidden = !work;
   els.body.parentElement.hidden = els.days.parentElement.hidden = work;
-  els.toggle.replaceChildren(...(work && s.monitor.matches ? [ring()] : []), work ? 'Goals' : 'Work');
+  updateSwitch();
   if (byHand) {
     s.nextAt = 0;
     hold(HOLD_AFTER_CLICK_MS);
@@ -235,13 +240,25 @@ function page(work, byHand = false) {
   else { drawChart(); drawBodyCharts(); fitCells(); }
 }
 
+function updateSwitch() {
+  const { toggle, countdown } = s.els;
+  const label = s.showWork ? 'Goals' : 'Work';
+  toggle.setAttribute('aria-label', label);
+  toggle.replaceChildren(label);
+  if (s.monitor.matches) {
+    if (s.showWork) toggle.prepend(ring());
+    toggle.append(countdown);
+    drawRings();
+  }
+}
+
 // The walk: when the time is up, the next range (longest to shortest and round again). The ring
 // beside each set of range buttons fills up over the wait, so the change never comes as a surprise.
 const RING_R = 7;
 const RING_LENGTH = 2 * Math.PI * RING_R;
 
 function cycle() {
-  if (!s || s.work.busy() || (!s.showWork && !s.data) || (s.showWork && !s.monitor.matches)) return;
+  if (!s || s.work.busy() || (s.showWork && !s.monitor.matches)) return;
   const now = Date.now();
   if (now >= s.nextAt && !document.hidden) {
     const at = RANGES.findIndex(([id]) => id === s.range);
@@ -274,6 +291,13 @@ function ringOffset() {
 function drawRings() {
   const offset = ringOffset().toFixed(2);
   const left = Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000));
+  if (s.monitor.matches) {
+    // The chart rings count down one range. The switch counts down the whole page.
+    const remaining = s.showWork ? 0 : RANGES.length - 1 - RANGES.findIndex(([id]) => id === s.range);
+    const paused = !s.showWork && s.els.voice.querySelector('.db-voice-state.live');
+    const text = paused ? 'paused' : `in ${left + remaining * CYCLE_MS / 1000}s`;
+    if (s.els.countdown.textContent !== text) s.els.countdown.textContent = text;
+  }
   for (const ring of (s.showWork ? s.els.toggle : s.els.body.parentElement).querySelectorAll('.db-ring')) {
     ring.querySelector('.db-ring-arc').setAttribute('stroke-dashoffset', offset);
     ring.querySelector('title').textContent = `Next view in ${left} s`;

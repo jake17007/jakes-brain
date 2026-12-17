@@ -147,7 +147,8 @@ test('public app gateway protects app traffic while retaining the existing MCP c
       assert.equal((await call('/api/test', { method: 'POST', headers, body: '{}' })).status, 403);
     }
     assert.equal((await call('/api/test', { method: 'POST', headers: { ...mutateHeaders, Cookie: cookie, 'Sec-Fetch-Site': 'cross-site' }, body: '{}' })).status, 403);
-    for (const target of ['/api/connector', '/api/connector/password', '/api/connector/app-pairing', '/%61pi/connector', '/api/%63onnector/sessions']) {
+    for (const target of ['/api/connector', '/api/connector/password', '/api/connector/app-pairing', '/%61pi/connector', '/api/%63onnector/sessions',
+      '/api/workstreams/apify', '/api/workstreams/%61pify']) {
       assert.equal((await call(target, { headers: { Cookie: cookie } })).status, 404, target);
     }
     for (const target of ['/api/settings', '/api/%73ettings/']) {

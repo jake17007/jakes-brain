@@ -49,7 +49,7 @@
 }
 .app-dashboard .ws-meta { margin: 0 0 5px; }
 .app-dashboard .ws-metric {
-  width: 100%; text-align: left; padding: clamp(15px, 2.15vh, 30px) 0;
+  width: 100%; text-align: left; padding: clamp(8px, 1.45vh, 20px) 0;
   font-variant-numeric: tabular-nums; flex: 1 0 auto; border-top: 1px solid var(--hair);
 }
 .app-dashboard .ws-metric-name { font-size: var(--ws-text); font-weight: 600; }
@@ -64,8 +64,6 @@
 }
 .app-dashboard .ws-target { font-size: max(15px, var(--ws-small)); font-weight: 550; }
 .app-dashboard .ws-metric-hint { margin-top: 6px; }
-.app-dashboard .ws-track { background: var(--track); height: clamp(8px, 1.15vh, 16px); border-radius: 99px; margin: 12px 0 8px; }
-.app-dashboard .ws-track div { height: 100%; border-radius: inherit; background: var(--metric); }
 .app-dashboard .ws-foot { padding-top: 12px; border-top: 1px solid var(--hair); justify-content: space-between; }
 .app-dashboard .ws-updated { font-size: .95em; white-space: nowrap; }
 .app-dashboard .ws-videos { padding: 5px 0 clamp(12px, 2.2vh, 30px); gap: .55em; }
@@ -130,7 +128,6 @@
   .app-dashboard .ws-item-text { padding: 8px 0; }
   .app-dashboard .ws-hardware { padding-block: 3px; }
   .app-dashboard .ws-project, .app-dashboard .ws-projects { padding-inline: 0; gap: 0 5px; font-size: 13px; }
-  .app-dashboard .ws-track { margin: 6px 0; }
   .app-dashboard .ws-foot { padding-top: 6px; }
 }
 @media (min-width: 1000px) and (max-width: 1220px) {
@@ -149,4 +146,59 @@
   .app-dashboard .ws-today .ws-videos { padding-block: 0 6px; }
   .app-dashboard .ws-plan { padding: 6px 0; }
   .app-dashboard .ws-plan-goal { margin-top: 2px; }
+}
+.app-dashboard .db-countdown { font-size: 14px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.app-dashboard .ws-sync-row { padding: 0; margin: 0 0 -8px; min-height: 44px; flex-shrink: 0; }
+.app-dashboard .ws-sync { color: var(--s3); display: flex; align-items: center; gap: 5px; font-weight: 600; min-height: 44px; text-align: left; }
+.app-dashboard .work-edit input[readonly] { color: var(--muted); }
+
+/* Inline charts on the wall display. Tapping a metric opens its full chart and daily table. */
+.app-dashboard .ws-reading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app-dashboard .ws-reading .ws-amount { font-size: calc(var(--ws-big) * .84); margin: 4px 0; }
+.app-dashboard .ws-reading .ws-target { text-align: right; text-wrap: balance; font-size: var(--ws-small); max-width: 48%; color: var(--muted); }
+.app-dashboard .ws-chart {
+  display: grid; grid-template-columns: auto 1fr; gap: 9px 10px; font-size: clamp(12px, 1.5vh, 17px);
+  color: var(--muted); font-variant-numeric: tabular-nums; margin: 12px 6px 0 0;
+}
+.app-dashboard .ws-axis { display: flex; flex-direction: column; justify-content: space-between; align-items: end; margin: -.6em 0; }
+.app-dashboard .ws-plot { position: relative; height: clamp(45px, 7.4vh, 118px); }
+.app-dashboard .ws-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.app-dashboard .ws-gridline { stroke: var(--hair); }
+.app-dashboard .ws-pace { stroke: var(--muted); stroke-width: 1.8; stroke-dasharray: 6 5; }
+.app-dashboard .ws-actual { stroke: var(--metric); stroke-linecap: round; stroke-linejoin: round; stroke-width: 3; }
+.app-dashboard .ws-dot {
+  position: absolute; transform: translate(-50%, -50%); border-radius: 100%;
+  width: 6px; height: 6px; background: var(--metric);
+}
+.app-dashboard .ws-dot:last-child { width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--card); }
+.app-dashboard .ws-dates { grid-column: 2; display: flex; justify-content: space-between; }
+.app-dashboard .ws-key { display: flex; gap: 5px; align-items: center; }
+.app-dashboard .ws-key::before { content: ''; width: 1.4em; border-top: 2px dashed currentColor; }
+.app-dashboard .ws-empty-chart { display: block; padding: 1em 0; color: var(--muted); }
+.app-dashboard .ws-detail { width: min(740px, 94vw); max-height: 90dvh; }
+.app-dashboard .ws-detail .ws-chart { margin: 28px 8px 20px 0; font-size: 14px; }
+.app-dashboard .ws-detail .ws-plot { height: clamp(115px, 29vh, 320px); }
+.app-dashboard .ws-detail .ws-actual { stroke-width: 3.5; }
+.app-dashboard .ws-detail .ws-dot { width: 8px; height: 8px; }
+.app-dashboard .ws-day { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 12px 0; border-bottom: 1px solid var(--hair); font-variant-numeric: tabular-nums; }
+.app-dashboard .ws-day span, .app-dashboard .ws-value { text-align: right; }
+.app-dashboard .ws-columns { font-size: 14px; color: var(--muted); }
+.app-dashboard .ws-expected { color: var(--muted); }
+@media (min-width: 1000px) and (max-height: 805px) {
+  .app-dashboard .ws-plot { height: 5.7vh; }
+  .app-dashboard .ws-metric { padding: 5px 0; }
+  .app-dashboard .ws-chart { margin-top: 8px; gap: 7px; }
+  .app-dashboard .ws-metric-hint { margin-top: 2px; }
+}
+@media (min-width: 1000px) and (max-height: 690px) {
+  .app-dashboard .ws-metric { padding: 3px 0; }
+  .app-dashboard .ws-reading .ws-amount { margin: 2px 0; font-size: 24px; }
+  .app-dashboard .ws-metric-hint { margin: 0; }
+  .app-dashboard .ws-sync-row { min-height: 38px; }
+  .app-dashboard .ws-plot { height: 4.9vh; }
+}
+@media (max-width: 999px) {
+  .app-dashboard .ws-plot { height: 84px; }
+  .app-dashboard .ws-metric { padding: 18px 0; }
+  .app-dashboard .ws-dates { font-size: 12px; }
 }

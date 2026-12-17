@@ -2,6 +2,7 @@
 import { api, el, fmt, haptic, icon, toast } from '../../kit.js';
 import { editor } from './work-edit.js';
 import { pace, withPace } from './pace.js';
+import { trends, chart } from './trends.js';
 
 const LABEL = { new: 'New follows', net: 'Net follower growth', total: 'Total followers' };
 const STATE = { active: 'In progress', waiting: 'Waiting', later: 'Later' };
@@ -15,30 +16,46 @@ function button(cls, label, action, ...children) {
 const add = (label, action) => button('add', label, action, icon('plus', { size: 23 }));
 const heading = (name, ...actions) => div('head', tag('h2', 'name', name), ...actions);
 
-function metric(name, value, goal, daysLeft, proposed, color, edit, monthDays, overall = null, cutoff = null) {
+function metric(name, series, value, daysLeft, proposed, color, expand, monthDays, overall = null, cutoff = null) {
+  const goal = series.target;
   const known = value !== null;
   const ratio = known && (overall || goal) ? value / (overall || goal) : null;
   let hint = 'Add a monthly target';
   if (!known && goal) hint = monthDays
-    ? num(Math.ceil(goal / monthDays)) + ' per day on average'
+    ? num(Math.ceil(goal / monthDays)) + ' per day · No reading yet'
     : 'Enter your current follower count';
   else if (known && goal) {
     const left = goal - value;
     hint = left <= 0 ? 'Target reached' : num(left) + ' left · ' + num(Math.ceil(left / daysLeft)) + ' per day';
   }
-  const card = button('metric', 'Update ' + name, edit,
+  const card = button('metric', 'View ' + name + ' chart', () => expand(series, name, color),
     div('metric-line', tag('span', 'metric-name', name),
       ratio !== null && tag('span', 'percent', num(Math.floor(ratio * 100)) + '%' + (overall ? ' of ' + num(overall) : ''))),
-    div('amount', known ? num(value) : goal ? num(goal) : '—'),
-    div('target', goal ? (proposed ? 'Proposed ' : '') + (cutoff ? dateLabel(cutoff) + ' target' : (proposed ? 'target' : 'Target')) +
-      (known ? '  ' + num(goal) : '') : 'No target yet'),
-    ratio !== null && div('track', el('div', { style: { width: Math.min(100, Math.max(0, ratio * 100)) + '%' } })),
+    div('reading', div('amount', known ? num(value) : goal ? num(goal) : '—'),
+      div('target', goal ? (proposed ? 'Proposed ' : '') + (cutoff ? dateLabel(cutoff) + ' target' : (proposed ? 'target' : 'Target')) +
+        (known ? '  ' + num(goal) : '') : 'No target yet')),
+    chart(series, name),
     div('metric-hint', hint));
   card.style.setProperty('--metric', 'var(--s' + color + ')');
   return card;
 }
 
-function instagram(month, today, edit, plan, run) {
+function syncFooter(sync, setup) {
+  const message = {
+    unconfigured: sync.canConfigure ? 'Connect Apify' : 'Set up Apify on the PC',
+    paused: 'Apify paused', syncing: 'Checking Instagram…', error: sync.error || 'Sync failed',
+    stale: sync.error || 'Last sync is out of date', ready: 'Apify · every 6h',
+  }[sync.state];
+  const status = sync.canConfigure
+    ? button('sync', 'Apify settings', setup, message, icon('chevron-right', { size: 14 }))
+    : tag('span', 'sync-text', message);
+  const refreshed = sync.lastSuccess && new Date(sync.lastSuccess);
+  const stamp = refreshed && (fmt.dayKey(refreshed) === fmt.dayKey() ? fmt.time(refreshed) : dateLabel(fmt.dayKey(refreshed)));
+  return div('foot ws-sync-row', status, stamp && tag('small', 'updated', 'Last ' + stamp));
+}
+
+function instagram(month, today, edit, plan, run, sync, setup, history, expand) {
+  const [views, followers] = trends(month, plan, run, history, today);
   const dt = new Date(today + 'T12:00:00');
   const monthDays = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
   const daysLeft = run ? Math.max(1, Math.min(run.days, run.cutoff - Date.parse(today + 'T00:00:00Z') / 86400000))
@@ -49,9 +66,9 @@ function instagram(month, today, edit, plan, run) {
   return tag('section', 'panel ws-growth',
     heading('Instagram', button('edit', 'Edit Instagram numbers', edit, icon('edit', { size: 20 }), 'Update')),
     div('meta', period + ' · ' + daysLeft + (daysLeft === 1 ? ' day left' : ' days left')),
-    metric('Views', month.views, month.viewsTarget, daysLeft, month.proposed, 3, edit, run?.days || monthDays),
-    metric(LABEL[month.kind], month.follows, month.followsTarget, daysLeft, month.proposed, 4, edit, month.kind === 'total' ? null : monthDays, month.kind === 'total' ? plan?.goal : null, run?.through),
-    div('foot', rate || (month.views === null ? 'Add views from Instagram Insights' : month.follows === null ? 'Add your follower count' : 'Manual update'),
+    metric(month.autoViews ? 'Reel plays since ' + dateLabel(sync.since) : 'Views', views, month.views, daysLeft, month.proposed, 3, expand, run?.days || monthDays),
+    metric(LABEL[month.kind], followers, month.follows, daysLeft, month.proposed, 4, expand, month.kind === 'total' ? null : monthDays, month.kind === 'total' ? plan?.goal : null, run?.through),
+    sync ? syncFooter(sync, setup) : div('foot', rate || (month.views === null ? 'Add views from Instagram Insights' : month.follows === null ? 'Add your follower count' : 'Manual update'),
       month.updated_at && (month.views !== null || month.follows !== null) && tag('small', 'updated', 'Edited ' + dateLabel(fmt.dayKey(new Date(month.updated_at))))));
 }
 
@@ -69,9 +86,29 @@ export function workstreams(root, board, interact) {
   const pending = new Set();
   const edit = editor(root, () => refresh(true), interact);
   const history = el('dialog', { class: 'ws-history', 'aria-label': 'Completed work' });
-  root.append(history);
-  history.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
-  history.addEventListener('close', () => { if (!disposed) interact(); });
+  const detail = el('dialog', { class: 'ws-history ws-detail' });
+  root.append(history, detail);
+  for (const modal of [history, detail]) {
+    modal.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
+    modal.addEventListener('close', () => { if (!disposed) interact(); });
+  }
+
+  function expand(series, name, color) {
+    const { values, start, target, actual } = series;
+    detail.setAttribute('aria-label', name + ' chart');
+    detail.style.setProperty('--metric', 'var(--s' + color + ')');
+    const rows = values.slice().reverse().map(p => {
+      const pace = target != null && start != null ? Math.round(start + (target - start) * p.x) : null;
+      return div('day', dateLabel(p.date), tag('strong', 'value', num(p.value)), pace != null && tag('span', 'expected', num(pace)));
+    });
+    detail.replaceChildren(heading(name, button('edit', 'Close chart', () => detail.close(), 'Close')),
+      div('note', actual && color === 3 ? 'Estimated increases in public plays across up to 12 recent Reels. Instagram Insights covers more activity.'
+        : 'One reading per day. Missing days have no marker.'),
+      chart(series, name),
+      div('day ws-columns', 'Date', tag('span', 'col', 'Actual'), start != null && target != null && tag('span', 'col', 'Target pace')),
+      div('list', rows.length ? rows : div('empty', 'No readings yet. Use Update to enter your first count.')));
+    detail.showModal();
+  }
 
   async function refresh(force = false) {
     if (disposed || (!force && (document.hidden || loading || edit.busy()))) return;
@@ -131,9 +168,24 @@ export function workstreams(root, board, interact) {
   }
 
   function render() {
-    const { items, plan } = data;
+    const { items, plan, instagram: sync } = data;
     const run = pace(plan, data.month);
     const month = { ...withPace(data.month, plan), from: run?.from };
+    // Never overwrite a manual entry or mix total followers with new follows.
+    // A paused connection displays its last readings until a newer manual update.
+    if (sync) {
+      const use = updated => updated && (sync.state !== 'paused' || !month.updated_at || updated > month.updated_at);
+      if (sync.views !== null && use(sync.viewsUpdated)) {
+        month.views = sync.views;
+        month.autoViews = true;
+      }
+      if (sync.followers !== null && use(sync.lastSuccess) && (month.kind === 'total' || !month.updated_at)) {
+        month.follows = sync.followers;
+        month.kind = 'total';
+        month.autoFollowers = true;
+      }
+      month.apifyActive = sync.state !== 'paused' && sync.state !== 'unconfigured';
+    }
     const complete = items.filter(i => i.status === 'done').reverse().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     const open = items.filter(i => i.status !== 'done');
     const projects = open.filter(i => i.lane === 'project');
@@ -167,7 +219,7 @@ export function workstreams(root, board, interact) {
     const scroll = Array.from(board.querySelectorAll('.ws-list,.ws-projects'), e => e.scrollTop);
     const focus = document.activeElement.closest('[data-item]');
     const cls = document.activeElement.className;
-    board.replaceChildren(div('panels', instagram(month, day, () => edit.openMonth(month), plan, run), content, deals), hardware);
+    board.replaceChildren(div('panels', instagram(month, day, () => edit.openMonth(month), plan, run, sync, () => edit.openApify(sync), data.history, expand), content, deals), hardware);
     board.querySelectorAll('.ws-list,.ws-projects').forEach((e, i) => { e.scrollTop = scroll[i] || 0; });
     history.replaceChildren(heading('Completed', button('edit', 'Close completed work', () => history.close(), 'Close')),
       list(complete, 'Nothing completed yet'));
@@ -178,7 +230,7 @@ export function workstreams(root, board, interact) {
   }
   return {
     refresh,
-    busy: () => edit.busy() || history.open || pending.size > 0,
-    destroy() { disposed = true; edit.destroy(); history.remove(); },
+    busy: () => edit.busy() || history.open || detail.open || pending.size > 0,
+    destroy() { disposed = true; edit.destroy(); history.remove(); detail.remove(); },
   };
 }

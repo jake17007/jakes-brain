@@ -600,9 +600,20 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   views for two minutes on desktop. Smaller screens switch by hand. Editing pauses rotation.
 - Work uses separate tables for items, monthly views and follower metrics. The Goals, Tasks
   and Deals apps are independent. See `server/apps/workstreams.js` for the routes.
-- Views and follows are manual Instagram Insights counts for the selected calendar month.
+- The two Instagram line charts show daily readings in colour and target pace as a dashed
+  line. Tap a chart for its daily values and checkpoints. Update saves manual Insights
+  readings for the current day. Changes to targets alone never add observations.
   A proposed target is labeled until confirmed. New follows, net growth and total followers
   each retain their own values. A missing reading stays unknown. Daily pace includes today.
+- Optional Apify updates use only the configured Instagram username. They run independently
+  of the creator tracker. Connect, replace or pause in Work on the PC via localhost.
+  The token lives in DATA/instagram/apify.key (0600), outside SQLite and the repository.
+  The connector and public gateway exclude the settings endpoint. A rejected token stops retries.
+- The server schedules a refresh every six hours, starting when a new key is saved.
+  The profile run requests a $0.01 cap and an optional Reels run requests a $0.04 cap.
+  Refreshing the screen reads cached data only. Followers are public totals. Plays are
+  estimated increases on up to 12 recent Reels, recorded on the day observed. Older Reels
+  start at their first observed count. Private Insights and public plays remain separate.
 - The optional follower plan in workstreams_plan uses the starting count, final count,
   date range and follows per thousand views. The Work view proposes checkpoints using
   only the days in each month within the plan, including a partial first and last month.

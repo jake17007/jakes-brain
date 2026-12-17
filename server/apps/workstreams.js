@@ -1,5 +1,8 @@
-// Dashboard workstreams and manual monthly Instagram counts. Independent of Tasks and Goals.
-//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month, plan} (all items by id, selected month)
+// Dashboard workstreams and Instagram metrics. Independent of Tasks and Goals.
+//   GET   /api/workstreams?today=YYYY-MM-DD -> {items, month, plan, instagram, history}
+//         All items by id. History runs from the first of the selected month through today:
+//         manual [{day, views?, new?, net?, total?}], apify [{day, followers, views}].
+//         Missing days have no row. Apify views are cumulative observed gains, null on unsampled days.
 //   PUT   /api/workstreams/plan {start, end, base, goal, perK} -> {plan}. Dates are YYYY-MM-DD,
 //         start inclusive and end exclusive. base and goal are follower totals, perK is follows per
 //         1,000 views. Send {enabled:false} to clear this plan. The default is null.
@@ -12,6 +15,8 @@
 //         Counts are integers or null to clear.
 //         Targets must be positive. Only net follows may be negative. Each kind (new, net, total)
 //         keeps its own count and target. Send just {kind} to switch without overwriting either.
+// instagram is a cached public snapshot. Token management is local to the PC's browser.
+import { instagramMigration, instagramSync } from './_instagram.js';
 import { HttpError, readJsonBody, sendJson } from '../http.js';
 import { day, localDay, now, parseId, text } from './_lib.js';
 
@@ -91,13 +96,79 @@ export default {
         goal INTEGER NOT NULL,
         per_k REAL NOT NULL
       );`,
+  }, instagramMigration, {
+    id: 'workstreams-4',
+    sql: `
+      CREATE TABLE workstreams_manual (
+        day TEXT NOT NULL,
+        metric TEXT NOT NULL CHECK (metric IN ('views', 'total', 'new', 'net')),
+        value INTEGER NOT NULL,
+        PRIMARY KEY (day, metric)
+      );
+      INSERT INTO workstreams_manual (day, metric, value)
+        SELECT date(updated_at, 'localtime'), 'views', views FROM workstreams_months
+        WHERE views IS NOT NULL AND strftime('%Y-%m', updated_at, 'localtime') = key;
+      INSERT INTO workstreams_manual (day, metric, value)
+        SELECT date(m.updated_at, 'localtime'), f.kind, f.follows
+        FROM workstreams_months m JOIN workstreams_follows f ON f.key = m.key
+        WHERE f.follows IS NOT NULL AND strftime('%Y-%m', m.updated_at, 'localtime') = m.key;`,
   }],
-  register(r, { db }) {
+  register(r, ctx) {
+    const { db } = ctx;
+    const ig = instagramSync(ctx);
+    if (ig) {
+      r.put('/api/workstreams/apify', ig.configure);
+      ig.schedule();
+    }
     const items = db.prepare('SELECT * FROM workstreams_items ORDER BY id');
     const item = db.prepare('SELECT * FROM workstreams_items WHERE id = ?');
     const views = db.prepare('SELECT views, views_target AS viewsTarget, kind, proposed, updated_at FROM workstreams_months WHERE key = ?');
     const follows = db.prepare('SELECT follows, follows_target AS followsTarget FROM workstreams_follows WHERE key = ? AND kind = ?');
     const plan = db.prepare('SELECT start_date AS start, end_date AS end, base, goal, per_k AS perK FROM workstreams_plan WHERE id = 1');
+    const manualRows = db.prepare('SELECT day, metric, value FROM workstreams_manual WHERE day BETWEEN ? AND ? ORDER BY day');
+    const publicRows = db.prepare(`SELECT day, followers, plays_added FROM workstreams_readings
+      WHERE username = ? AND day BETWEEN ? AND ? ORDER BY day, taken`);
+    const saveReading = db.prepare(`INSERT INTO workstreams_manual (day, metric, value) VALUES (?, ?, ?)
+      ON CONFLICT(day, metric) DO UPDATE SET value = excluded.value`);
+    const clearReading = db.prepare('DELETE FROM workstreams_manual WHERE day = ? AND metric = ?');
+
+    // A target edit or a change of display mode is not a new measurement. Clearing a field
+    // removes only this day's value, leaving earlier observations and other metrics intact.
+    function recordManual(month, patch) {
+      const date = localDay(month.updated_at);
+      if (date.slice(0, 7) !== month.key) return;
+      for (const [field, metric] of [['views', 'views'], ['follows', month.kind]]) {
+        if (!(field in patch)) continue;
+        if (patch[field] === null) clearReading.run(date, metric);
+        else saveReading.run(date, metric, patch[field]);
+      }
+    }
+
+    function history(today, activePlan, username) {
+      const key = today.slice(0, 7);
+      const first = key + '-01';
+      const manual = [], apify = [];
+      for (const { day, metric, value } of manualRows.all(first, today)) {
+        if (manual.at(-1)?.day !== day) manual.push({ day });
+        manual.at(-1)[metric] = value;
+      }
+      if (!username) return { manual, apify };
+      // Match the monthly play window in instagramSync.status. Followers are absolute
+      // readings. The last one each day wins even when that scrape had no public plays.
+      const from = activePlan?.start.slice(0, 7) === key ? activePlan.start : first;
+      const end = activePlan?.end.slice(0, 7) === key ? activePlan.end : '9999-12-31';
+      let views = 0;
+      for (const { day, followers, plays_added } of publicRows.all(username, first, today)) {
+        if (apify.at(-1)?.day !== day) apify.push({ day, views: null });
+        const row = apify.at(-1);
+        row.followers = followers;
+        if (plays_added !== null && day >= from && day < end) {
+          views += plays_added;
+          row.views = views;
+        }
+      }
+      return { manual, apify };
+    }
 
     function readMonth(key, selectedKind) {
       const row = views.get(key);
@@ -112,7 +183,11 @@ export default {
 
     r.get('/api/workstreams', (req, res, { query }) => {
       const today = day(query.today, 'today') ?? localDay();
-      return { items: items.all(), month: readMonth(today.slice(0, 7)), plan: plan.get() ?? null };
+      const activePlan = plan.get() ?? null;
+      const result = { items: items.all(), month: readMonth(today.slice(0, 7)), plan: activePlan };
+      if (ig) result.instagram = ig.status(req, today, activePlan);
+      result.history = history(today, activePlan, result.instagram?.username);
+      return result;
     });
 
     r.put('/api/workstreams/plan', async (req) => {
@@ -181,6 +256,7 @@ export default {
           VALUES (?, ?, ?, ?) ON CONFLICT(key, kind) DO UPDATE SET
           follows = excluded.follows, follows_target = excluded.follows_target`)
           .run(key, month.kind, month.follows, month.followsTarget);
+        recordManual(month, patch);
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');

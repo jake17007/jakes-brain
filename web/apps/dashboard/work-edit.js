@@ -1,4 +1,4 @@
-// Both editors save only the fields that changed, so an update on another device can coexist.
+// Dashboard editors save through the app API and hold automatic reloads during input.
 import { api, el, fmt, holdReload, releaseReload, toast } from '../../kit.js';
 
 const HOLD = 'dashboard:work-edit';
@@ -36,13 +36,15 @@ export function editor(root, onSaved, onInteraction) {
     if (!current) return;
     const dialog = current;
     current = null;
+    const password = dialog.querySelector('input[type="password"]');
+    if (password) password.value = '';
     dialog.close();
     dialog.remove();
     releaseReload(HOLD);
     if (!destroyed) onInteraction();
   }
 
-  function show(title, contents, request) {
+  function show(title, contents, request, { privateField } = {}) {
     if (current || destroyed) return;
     const cancel = el('button', { type: 'button', text: 'Cancel', 'on:click': close });
     const save = el('button', { type: 'submit', text: 'Save' });
@@ -68,12 +70,19 @@ export function editor(root, onSaved, onInteraction) {
         if (!Object.keys(body).length) return close();
         fields.disabled = save.disabled = cancel.disabled = true;
         save.textContent = 'Saving…';
+        if (privateField) privateField.value = '';
         await api(path, { method, body });
       } catch (err) {
         if (current !== dialog) return;
+        const privateRequest = privateField && save.disabled;
         fields.disabled = save.disabled = cancel.disabled = false;
         save.textContent = 'Save';
-        error.textContent = err.status === 0 ? 'Could not reach the server. Try again.' : err.message;
+        // A rejected credential must never appear in the error shown on the monitor.
+        if (privateRequest) {
+          privateField.dispatchEvent(new Event('input'));
+          error.textContent = err.status === 403 ? 'Open the dashboard on the Linux PC to change this setting.'
+            : 'Could not save the Apify settings. Check your token and connection, then try again.';
+        } else error.textContent = err.status === 0 ? 'Could not reach the server. Try again.' : err.message;
         return;
       }
       if (current !== dialog) return;
@@ -85,6 +94,43 @@ export function editor(root, onSaved, onInteraction) {
     current = dialog;
     dialog.showModal();
     holdReload(HOLD);
+  }
+
+  function openApify(sync) {
+    if (sync?.canConfigure !== true || current || destroyed) return;
+    const configured = sync.state !== 'unconfigured';
+    const paused = sync.state === 'paused';
+    const token = el('input', {
+      type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+      required: !configured, placeholder: configured ? 'Keep saved token' : 'Paste your Apify token',
+    });
+    const pause = el('input', { type: 'checkbox', checked: paused });
+    // Only one operation per save. A pause or resume never sends a key.
+    token.addEventListener('input', () => {
+      pause.disabled = Boolean(token.value.trim());
+      pause.checked = !pause.disabled && paused;
+    });
+    pause.addEventListener('change', () => { token.disabled = pause.checked !== paused; });
+    const last = new Date(sync.lastSuccess);
+    const updated = sync.lastSuccess && Number.isFinite(last.getTime())
+      ? last.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    const state = { unconfigured: 'Set up sync', syncing: 'Syncing', ready: 'Active', stale: 'Out of date', error: 'Sync failed', paused: 'Paused' };
+    show('Apify', [
+      el('h3', { text: sync.username ? '@' + sync.username : 'Instagram' }),
+      el('p', { class: 'we-hint', text: [state[sync.state], updated && 'Last synced ' + updated].filter(Boolean).join(' · ') }),
+      el('p', { class: 'we-apify-info', text: 'Every 6 hours, Apify checks public follower counts and Reel plays. Each profile check is capped at $0.01. A separate Reels run, when needed, is capped at $0.04.' }),
+      field(configured ? 'Replace Apify token' : 'Apify token', token),
+      el('div', { class: 'we-apify-help' },
+        el('p', { class: 'we-hint', text: paused ? 'Saving a new token resumes updates and starts a refresh immediately.' : 'Saving a new token starts the first refresh automatically.' }),
+        el('a', { class: 'we-apify-link', href: 'https://console.apify.com/settings/integrations', target: '_blank', rel: 'noopener noreferrer', text: 'Get a token in the Apify console' })),
+      configured && el('label', { class: 'we-confirm' }, pause, 'Pause automatic updates'),
+    ], () => {
+      const key = token.value.trim();
+      if (!configured && !key) invalid(token, 'Enter your Apify token.');
+      if (key && /\s/.test(key)) invalid(token, 'Paste the token without spaces.');
+      const body = key ? { token: key } : pause.checked !== paused ? { paused: pause.checked } : {};
+      return { path: '/api/workstreams/apify', method: 'PUT', body };
+    }, { privateField: token });
   }
 
   function openItem(item = {}) {
@@ -141,6 +187,7 @@ export function editor(root, onSaved, onInteraction) {
     const kind = select('kind', METRICS, month.kind);
     const follows = input('follows'), followsTarget = input('followsTarget');
     const progress = field('', follows), target = field('', followsTarget);
+    views.readOnly = Boolean(month.apifyActive && month.autoViews);
     const hint = el('p', { class: 'we-hint' });
     const confirm = el('input', { type: 'checkbox', name: 'confirm' });
     views.autofocus = true;
@@ -150,6 +197,7 @@ export function editor(root, onSaved, onInteraction) {
     let selected = month.kind;
     function describeMetric() {
       const changed = selected !== month.kind;
+      follows.readOnly = !changed && Boolean(month.apifyActive && month.autoFollowers);
       follows.inputMode = selected === 'net' ? 'text' : 'numeric';
       follows.placeholder = followsTarget.placeholder = changed ? 'Keep saved' : 'Not set';
       progress.firstChild.textContent = METRICS[selected];
@@ -168,6 +216,7 @@ export function editor(root, onSaved, onInteraction) {
     show('Instagram', [
       el('h3', { text: monthName }), pair(field(viewsLabel, views), field('Views goal', viewsTarget)),
       field('Follower metric', kind), pair(progress, target), hint,
+      month.apifyActive && el('p', { class: 'we-apify-info', text: 'Apify tracks public follower totals and play increases on up to 12 recent reels. Older reels start at their first reading. Private Insights totals may differ. Pause Apify on the PC to edit synced counts.' }),
       month.proposed && el('label', { class: 'we-confirm' }, confirm, 'Confirm these targets'),
     ], () => {
       const body = {
@@ -187,7 +236,7 @@ export function editor(root, onSaved, onInteraction) {
           if (selected === month.kind) body.followsTarget = count(followsTarget, 'Follower goal', { target: true });
         }
       }
-      if (month.from && Object.keys(body).length) {
+      if ((month.from || month.autoFollowers) && Object.keys(body).length) {
         body.kind = selected;
         if (!('proposed' in body)) body.proposed = month.proposed;
       }
@@ -196,7 +245,7 @@ export function editor(root, onSaved, onInteraction) {
   }
 
   return {
-    openItem, openMonth, openPlan,
+    openItem, openMonth, openPlan, openApify,
     busy: () => Boolean(current),
     destroy() { destroyed = true; close(); },
   };

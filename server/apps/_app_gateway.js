@@ -132,7 +132,7 @@ export function createAppGateway({ auth, mainPort }) {
     if (req.headers.origin && req.headers.origin !== origin.origin) throw new HttpError(403, 'Open the app and try again.');
     if (!SAFE_METHODS.has(req.method)) requireOrigin(req, origin);
     const decodedPath = decodeURIComponent(url.pathname);
-    if (/^\/api\/connector(?:\/|$)/.test(decodedPath)) throw new HttpError(404, 'Not found.');
+    if (/^\/api\/(?:connector|workstreams\/apify)(?:\/|$)/.test(decodedPath)) throw new HttpError(404, 'Not found.');
     if (url.pathname === '/app-login') {
       if (req.method === 'GET') {
         const next = nextPath(url.searchParams.get('next'));
