@@ -600,12 +600,17 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   views for two minutes on desktop. Smaller screens switch by hand. Editing pauses rotation.
 - Work uses separate tables for items, monthly views and follower metrics. The Goals, Tasks
   and Deals apps are independent. See `server/apps/workstreams.js` for the routes.
-- The two Instagram line charts show daily readings in colour and target pace as a dashed
-  line. Tap a chart for its daily values and checkpoints. Update saves manual Insights
+- The Instagram charts show cumulative monthly views and total followers as solid lines,
+  with dashed target lines from the plan start. For a partial first month, an unbroken
+  history of earlier account views raises both ends of the target line by the same
+  amount. This shows calendar totals while keeping the incremental goal and gap intact.
+  Without that history, views cover the plan period only. The pace badge compares
+  the latest reading with its checkpoint, prorating today at the reading time.
+  Tap a chart for its daily values and checkpoints. Update saves manual Insights
   readings for the current day. Changes to targets alone never add observations.
   A proposed target is labeled until confirmed. New follows, net growth and total followers
   each retain their own values. A missing reading stays unknown. Daily pace includes today.
-- Total followers also show up to 30 prior days across month boundaries. A dated
+- Total followers → History shows up to 30 prior days across month boundaries. A dated
   import stays separate from manual entries and scheduled readings. The latest
   timestamped reading for each day wins. The expanded chart shows the change from
   the previous day when available. The target line starts at the plan window.
@@ -617,9 +622,9 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   Renew by replacing the file with a verified token. The next scheduled run picks it up.
 - Meta checks the handle, account ID and follower count every six hours. It fills the
   last 31 days of account views, then refreshes today, the three previous days and gaps.
-  Days use server-local boundaries. The headline sums days within the goal period up to
-  the first gap. The daily chart covers 30 days through today. Tap for rolling totals
-  and switch to Goal progress for the cumulative line. Only complete windows show totals.
+  Days use server-local boundaries. The cumulative line stops at the first missing day
+  in the goal period. Tap Monthly views → Daily views for the last 30 days and rolling
+  totals. Only complete windows show totals.
   The two-week warning uses the earliest reported nonzero access deadline.
 - On installations without Meta, optional Apify updates use only the configured Instagram username. They run independently
   of the creator tracker. Connect, replace or pause in Work on the PC via localhost.

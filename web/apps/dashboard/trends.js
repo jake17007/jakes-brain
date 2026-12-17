@@ -57,6 +57,52 @@ export function trends(month, plan, run, history, today, dailyFollowers = []) {
   return [line('views', month.autoViews, month.viewsTarget), line(month.kind, month.autoFollowers, month.followsTarget)];
 }
 
+// The most recent reading may be several hours old. Compare it with the plan at
+// the same instant, using local calendar days for the server's reporting window.
+function elapsed(date, taken) {
+  if (!taken) return 1;
+  const time = Date.parse(taken);
+  const start = Date.parse(date + 'T00:00:00');
+  const next = new Date(start);
+  const end = next.setDate(next.getDate() + 1);
+  return time >= start && time < end ? (time - start) / (end - start) : 1;
+}
+
+// A mid-month views goal is incremental. Offset both ends of its dashed line by
+// the same pre-plan total so displaying month-to-date views cannot change the gap.
+export function monthlyProgress(series, today, taken, priorViews = []) {
+  const { planFrom, through, total, days } = series;
+  const first = planFrom.slice(0, 7) + '-01';
+  const prefix = [];
+  let offset = 0;
+  if (!total && series.meta && first < planFrom && priorViews.length === day(planFrom) - day(first)
+      && priorViews.every((row, i) => row.day === date(day(first) + i) && Number.isSafeInteger(row.views) && row.views >= 0)) {
+    for (const row of priorViews) {
+      offset += row.views;
+      prefix.push({ date: row.day, value: offset });
+    }
+  }
+  const from = total || prefix.length ? first : planFrom;
+  const span = day(through) - day(from) + 1;
+  const start = series.start == null ? null : series.start + offset;
+  const target = series.target == null ? null : series.target + offset;
+  const readings = series.values.filter(p => p.date >= from && p.date <= through && p.date <= today);
+  const values = prefix.concat(readings.map(p => ({ date: p.date, value: p.value + offset })));
+  const latest = values.at(-1);
+  const fraction = latest?.date === today ? elapsed(today, taken) : 1;
+  for (const point of values) {
+    point.x = (day(point.date) - day(from) + (point === latest ? fraction : 1)) / span;
+  }
+  const paceX = (day(planFrom) - day(from)) / span;
+  let pace = null;
+  if (latest && latest.date >= planFrom && start != null && target != null) {
+    const progress = (day(latest.date) - day(planFrom) + fraction) / days;
+    const expected = Math.round(start + (target - start) * progress);
+    pace = { expected, delta: latest.value - expected, date: latest.date, taken: fraction < 1 ? taken : null };
+  }
+  return { ...series, monthly: true, from, start, target, values, paceX, pace, offset };
+}
+
 // Daily views share neither the target line nor the cumulative scale of plan progress.
 export function dailyViews(rows, today) {
   const end = day(today), start = end - 29;
@@ -71,6 +117,7 @@ export function dailyViews(rows, today) {
 export function checkpoint(series, date) {
   const { planFrom, days, start, target } = series;
   if (date < planFrom || start == null || target == null) return null;
+  if (series.pace?.date === date) return series.pace.expected;
   return Math.round(start + (target - start) * (day(date) - day(planFrom) + 1) / days);
 }
 
@@ -94,6 +141,8 @@ function label(cls, text) {
 export function chart(series, name) {
   const { from, through, values, start, target } = series;
   const data = values.map(p => p.value);
+  const anchor = series.monthly && !series.total && values[0]?.date === from;
+  if (anchor) data.push(0);
   if (target != null) data.push(target);
   if (start != null && target != null) data.push(start);
   const holder = label('chart', '');
@@ -105,8 +154,20 @@ export function chart(series, name) {
   const svg = svgTag('svg', { viewBox: '0 0 400 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   const path = (cls, d) => svg.append(svgTag('path', { class: cls, d, 'vector-effect': 'non-scaling-stroke', fill: 'none' }));
   path('ws-gridline', 'M0 0 H400 M0 50 H400 M0 100 H400');
-  if (target != null) path('ws-pace', 'M' + series.paceX * 400 + ' ' + y(start ?? target) + ' L400 ' + y(target));
-  if (values.length > 1) path('ws-actual', values.map((p, i) => (i && (!series.daily || changeOnDay(values, i) !== null) ? 'L' : 'M') + p.x * 400 + ' ' + y(p.value)).join(' '));
+  if (series.pace) {
+    const latest = values.at(-1).x * 400;
+    path('ws-asof', 'M' + latest + ' 0 V100');
+  }
+  const planned = target != null && start != null;
+  if (planned) path('ws-pace', 'M' + series.paceX * 400 + ' ' + y(start) + ' L400 ' + y(target));
+  if (values.length > 1 || anchor) {
+    const line = values.map((p, i) => {
+      const connect = i ? changeOnDay(values, i) !== null : anchor;
+      return (connect ? 'L' : 'M') + p.x * 400 + ' ' + y(p.value);
+    });
+    if (anchor) line.unshift('M0 ' + y(0));
+    path('ws-actual', line.join(' '));
+  }
   plot.append(svg);
   for (const p of values) {
     const point = label('dot', '');
@@ -118,8 +179,10 @@ export function chart(series, name) {
   const axis = label('axis', '');
   axis.append(label('top', short.format(hi)), label('bottom', short.format(lo)));
   const dates = label('dates', '');
-  dates.append(label('first', stamp(from)), series.daily ? label('daily-key', 'Daily views') : label('key', target != null ? 'Target pace' : 'Actual'),
-    label('end', from === through ? '' : stamp(through)));
+  const key = label('legend', '');
+  key.append(label('solid-key', series.daily ? 'Daily views' : 'Actual'));
+  if (planned) key.append(label('key', 'Target pace'));
+  dates.append(label('first', stamp(from)), key, label('end', from === through ? '' : stamp(through)));
   holder.append(axis, plot, dates);
   holder.setAttribute('role', 'img');
   holder.setAttribute('aria-label', name + ', ' + stamp(from) + ' to ' + stamp(through) + '. ' +

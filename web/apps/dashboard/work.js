@@ -2,7 +2,7 @@
 import { api, el, fmt, haptic, icon, toast } from '../../kit.js';
 import { editor } from './work-edit.js';
 import { pace, withPace } from './pace.js';
-import { trends, chart, changeOnDay, checkpoint, dailyViews } from './trends.js';
+import { trends, chart, changeOnDay, checkpoint, dailyViews, monthlyProgress } from './trends.js';
 
 const LABEL = { new: 'New follows', net: 'Net follower growth', total: 'Total followers' };
 const STATE = { active: 'In progress', waiting: 'Waiting', later: 'Later' };
@@ -16,6 +16,15 @@ function button(cls, label, action, ...children) {
 }
 const add = (label, action) => button('add', label, action, icon('plus', { size: 23 }));
 const heading = (name, ...actions) => div('head', tag('h2', 'name', name), ...actions);
+
+function paceStatus({ delta }) {
+  const state = delta > 0 ? 'ahead' : delta < 0 ? 'behind' : 'on';
+  return tag('span', 'gap ws-' + state, delta === 0 ? 'On pace' : num(Math.abs(delta)) + ' ' + state + ' pace');
+}
+
+function paceStamp(point) {
+  return point.taken ? 'at ' + fmt.time(point.taken) : 'on ' + dateLabel(point.date);
+}
 
 function metric(name, series, value, daysLeft, proposed, color, expand, monthDays, overall = null, cutoff = null) {
   const goal = series.target;
@@ -31,15 +40,21 @@ function metric(name, series, value, daysLeft, proposed, color, expand, monthDay
     const left = goal - value;
     hint = left <= 0 ? 'Target reached' : num(left) + ' left · ' + num(Math.ceil(left / daysLeft)) + ' per day';
   }
+  const at = known && series.pace;
+  const badge = at && paceStatus(at);
+  if (at) hint = 'Pace ' + paceStamp(at) + ' · ' + num(at.expected);
   const card = button('metric', 'View ' + name + ' chart', () => expand(series, name, color),
     div('metric-line', tag('span', 'metric-name', name),
       series.reference && !series.meta && !known && tag('span', 'percent', num(series.reference.views30) + ' · 30d to ' + dateLabel(series.reference.day)),
-      ratio !== null && tag('span', 'percent', percent + (overall ? ' of ' + num(overall) : ''))),
+      badge || (ratio !== null && tag('span', 'percent', percent + (overall ? ' of ' + num(overall) : '')))),
     div('reading', div('amount', known ? num(value) : goal && !series.meta ? num(goal) : '—'),
-      div('target', goal ? (proposed ? 'Proposed ' : '') + (cutoff ? dateLabel(cutoff) + ' target' : (proposed ? 'target' : 'Target')) +
-        (known || series.meta ? '  ' + num(goal) : '') : 'No target yet')),
-    chart(series.daysView || series, series.daysView ? 'Daily views' : name),
-    div('metric-hint', hint));
+      series.monthly && goal ? div('target', dateLabel(series.through) + ' target', tag('strong', 'goal', num(goal))) :
+        div('target', goal ? (proposed ? 'Proposed ' : '') + (cutoff ? dateLabel(cutoff) + ' target' : (proposed ? 'target' : 'Target')) +
+          (known || series.meta ? '  ' + num(goal) : '') : 'No target yet')),
+    chart(series, name),
+    div('metric-hint', tag('span', 'checkpoint', hint),
+      at && overall && tag('span', 'overall', percent + ' of ' + num(overall))));
+  if (at) card.setAttribute('aria-label', 'View ' + name + ' chart, ' + num(value) + ', ' + badge.textContent + ', ' + hint);
   card.style.setProperty('--metric', 'var(--s' + color + ')');
   return card;
 }
@@ -65,12 +80,26 @@ function syncFooter(sync, setup) {
   return div('foot ws-sync-row', status, stamp && tag('small', 'updated', 'Last ' + stamp));
 }
 
-function instagram(month, today, edit, plan, run, sync, setup, data, expand) {
-  const [views, followers] = trends(month, plan, run, data.history, today, data.followers);
+export function progressCharts(data, today, month = displayMonth(data), run = pace(data.plan, data.month)) {
+  const [rawViews, rawFollowers] = trends(month, data.plan, run, data.history, today, data.followers);
+  const views = month.meta ? monthlyProgress(rawViews, today, data.instagram.viewsUpdated, data.history?.priorViews) : rawViews;
+  const followers = rawFollowers.total ? monthlyProgress(rawFollowers, today, data.followers?.at(-1)?.taken) : rawFollowers;
   views.reference = data.insights;
-  if (month.meta && data.history?.dailyViews?.length) views.daysView = dailyViews(data.history.dailyViews, today);
+  if (month.meta && data.history?.dailyViews?.length) views.history = dailyViews(data.history.dailyViews, today);
+  if (rawFollowers.total && rawFollowers.from < followers.from) {
+    const values = rawFollowers.values;
+    const distance = Date.parse(values.at(-1).date) - Date.parse(values[0].date);
+    followers.history = { ...rawFollowers, target: null, through: values.at(-1).date,
+      values: values.map(p => ({ ...p, x: distance ? (Date.parse(p.date) - Date.parse(values[0].date)) / distance : 1 })) };
+  }
+  return [views, followers];
+}
+
+function instagram(month, today, edit, plan, run, sync, setup, data, expand) {
+  const [views, followers] = progressCharts(data, today, month, run);
   const lastDay = views.values.at(-1)?.date;
-  const viewsLabel = month.meta ? (lastDay && lastDay < today ? 'Views through ' + dateLabel(lastDay) : 'Account views')
+  const viewsLabel = month.meta ? (lastDay && lastDay < today ? 'Views through ' + dateLabel(lastDay)
+    : views.from.endsWith('-01') ? 'Monthly views' : 'Views since ' + dateLabel(views.from))
     : month.autoViews ? 'Reel plays since ' + dateLabel(sync.since) : 'Views';
   const dt = new Date(today + 'T12:00:00');
   const monthDays = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
@@ -81,8 +110,9 @@ function instagram(month, today, edit, plan, run, sync, setup, data, expand) {
     ? (1000 * month.follows / month.views).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' follows per 1K views' : '';
   return tag('section', 'panel ws-growth',
     heading('Instagram', button('edit', 'Edit Instagram numbers', edit, icon('edit', { size: 20 }), 'Update')),
-    div('meta', (run ? 'Plan · ' : '') + period + ' · ' + daysLeft + (daysLeft === 1 ? ' day left' : ' days left')),
-    metric(viewsLabel, views, month.views, daysLeft, month.proposed, 3, expand, run?.days || monthDays),
+    div('meta', month.meta ? (month.proposed ? 'Proposed targets' : 'Targets') + ' · ' + period
+      : (run ? 'Plan · ' : '') + period + ' · ' + daysLeft + (daysLeft === 1 ? ' day left' : ' days left')),
+    metric(viewsLabel, views, month.meta ? views.values.at(-1)?.value ?? null : month.views, daysLeft, month.proposed, 3, expand, run?.days || monthDays),
     metric(LABEL[month.kind], followers, month.follows, daysLeft, month.proposed, 4, expand, month.kind === 'total' ? null : monthDays, month.kind === 'total' ? plan?.goal : null, run?.through),
     sync ? syncFooter(sync, setup) : div('foot', rate || (month.views === null ? 'Add views from Instagram Insights' : month.follows === null ? 'Add your follower count' : 'Manual update'),
       month.updated_at && (month.views !== null || month.follows !== null) && tag('small', 'updated', 'Edited ' + dateLabel(fmt.dayKey(new Date(month.updated_at))))));
@@ -148,14 +178,16 @@ export function workstreams(root, board, interact) {
     modal.addEventListener('close', () => { if (!disposed) interact(); });
   }
 
-  function expand(progress, name, color, daily = Boolean(progress.daysView)) {
-    const series = daily ? progress.daysView : progress;
+  function expand(progress, name, color, historyMode = false) {
+    const series = historyMode ? progress.history : progress;
+    const daily = series.daily;
+    const title = historyMode ? daily ? 'Daily views' : 'Follower history' : name;
     const { values, start, target, actual, reference, total } = series;
     const totals = daily && [
       series.views14 != null && num(series.views14) + ' in 14 days',
       series.views30 != null && num(series.views30) + ' in 30 days',
     ].filter(Boolean).join(' · ');
-    detail.setAttribute('aria-label', name + ' chart');
+    detail.setAttribute('aria-label', title + ' chart');
     detail.style.setProperty('--metric', 'var(--s' + color + ')');
     const hasPlan = start != null && target != null;
     const showChange = total && values.length > 1;
@@ -168,20 +200,26 @@ export function workstreams(root, board, interact) {
     }).reverse();
     const range = showChange && dateLabel(values[0].date) + ' – ' + dateLabel(values.at(-1).date) +
       ' · ' + signed(values.at(-1).value - values[0].value) + ' followers';
-    const toggle = progress.daysView && button('edit', daily ? 'Show goal progress' : 'Show daily views',
-      () => expand(progress, name, color, !daily), daily ? 'Goal progress' : 'Daily views');
-    detail.replaceChildren(heading(daily ? 'Daily views' : name, toggle, button('edit', 'Close chart', () => detail.close(), 'Close')),
-      div('note', range || (daily ? 'Meta Insights · Today is partial. Views can take up to 48 hours to appear.'
-        : series.meta && !total ? 'Cumulative account views from Meta Insights. Views can take up to 48 hours to appear.'
+    const switchTo = historyMode ? 'Goal progress' : total ? 'History' : 'Daily views';
+    const toggle = progress.history && button('edit', 'Show ' + switchTo.toLowerCase(),
+      () => expand(progress, name, color, !historyMode), switchTo);
+    const gap = series.pace;
+    const context = series.offset && target != null
+      ? 'The month-end target includes ' + num(series.offset) + ' earlier views and ' + num(target - series.offset) + ' from ' + dateLabel(series.planFrom) + '.'
+      : series.meta && !total ? 'Cumulative account views from Meta Insights.' : range;
+    detail.replaceChildren(heading(title, toggle, button('edit', 'Close chart', () => detail.close(), 'Close')),
+      gap && div('comparison', paceStatus(gap), tag('span', 'estimate', 'Pace ' + paceStamp(gap) + ' · ' + num(gap.expected))),
+      div('note', daily ? 'Meta Insights · Today is partial. Views can take up to 48 hours to appear.'
+        : context ? context + (series.meta && !total ? ' Views can lag by 48 hours.' : '')
         : actual && color === 3 ? 'Estimated increases in public plays across up to 12 recent Reels. Instagram Insights covers more activity.'
-        : 'One reading per day. Missing days have no marker.')),
-      chart(series, daily ? 'Daily views' : name),
+        : 'One reading per day. Missing days have no marker.'),
+      chart(series, title),
       totals ? div('reference', totals)
-      : reference ? div('reference', (series.meta ? 'Saved Insights · ' : 'Instagram only · ') + dateLabel(reference.day),
+      : reference ? div('reference', (series.meta ? 'Manual snapshot · ' : 'Instagram only · ') + dateLabel(reference.day),
         div('note', (reference.views14 != null ? num(reference.views14) + ' in 14 days · ' : '') +
           num(reference.views30) + ' in 30 days')) : '',
       div('day ws-columns', 'Date', tag('span', 'col', 'Actual'), showChange && tag('span', 'col', 'Change'),
-        hasPlan && tag('span', 'col', showChange ? 'Target' : 'Target pace')),
+        hasPlan && tag('span', 'col', 'Pace')),
       div('list', rows.length ? rows : div('empty', series.meta
         ? 'Waiting for the first Meta reading.' : 'No readings yet. Use Update to enter your first count.')));
     if (!detail.open) detail.showModal();

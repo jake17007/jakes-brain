@@ -157,3 +157,16 @@ test('an unfinished day is rechecked even if final views are delayed beyond the 
   assert.ok(calls[2].windows.some(w => w.since === midnight(today)));
   assert.equal(status(null, '2030-03-15').views, 165);
 });
+
+test('earlier views are available for the calendar plot and excluded from goal-period totals', async t => {
+  const { ig, status } = fixture(t);
+  await ig.sync();
+  const plan = { start: '2030-03-09', end: '2030-04-01' };
+  const { priorViews, history } = ig.series(today, plan);
+  assert.equal(priorViews.length, 8);
+  assert.equal(priorViews[0].day, '2030-03-01');
+  assert.deepEqual(priorViews.at(-1), { day: '2030-03-08', views: 10 });
+  assert.equal(status(plan).views, 30);
+  assert.equal(history.at(-1).views, 30);
+  assert.equal(ig.series(today, null).priorViews.length, 0);
+});

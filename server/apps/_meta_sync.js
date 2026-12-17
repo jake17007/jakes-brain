@@ -112,7 +112,7 @@ export function metaSync({ db, dir, username, clock, meta = readMeta }) {
     const end = plan?.end?.slice(0, 7) === key ? plan.end : '9999-12-31';
     // Never add public Reel plays or bridge unknown days in an account total.
     let expected = start, sum = 0;
-    const history = [], daily = [];
+    const history = [], daily = [], priorViews = [];
     let latest, updated = null;
     const before = offset(today, -30);
     for (const row of rows(before, today)) {
@@ -120,6 +120,9 @@ export function metaSync({ db, dir, username, clock, meta = readMeta }) {
       const views = day === today || complete(row) ? row.views : null;
       if (views !== null && day > before) daily.push({ day, views });
       if (day.slice(0, 7) !== key) continue;
+      // The dashboard can plot the whole calendar month even when the plan starts
+      // mid-month. These days are context only and never count toward the plan.
+      if (day < start && views !== null) priorViews.push({ day, views });
       const point = { day };
       if (followers !== null) { latest = followers; point.followers = followers; }
       if (day === expected && day < end && views !== null) {
@@ -129,7 +132,7 @@ export function metaSync({ db, dir, username, clock, meta = readMeta }) {
       }
       if (point.views != null || point.followers != null) history.push(point);
     }
-    return { history, daily, followers: latest ?? null, views: updated ? sum : null, since: updated ? start : null, viewsUpdated: updated };
+    return { history, daily, priorViews, followers: latest ?? null, views: updated ? sum : null, since: updated ? start : null, viewsUpdated: updated };
   }
 
   function status(today, plan) {

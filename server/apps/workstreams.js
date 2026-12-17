@@ -6,6 +6,7 @@
 //         followers [{day, followers, source, taken}] gives the latest daily total over the last
 //         30 calendar days plus today. Timestamped samples take priority over manual totals.
 //         With Meta, history.meta holds cumulative account views within the plan and total followers.
+//         history.priorViews, when present, contains this month's daily counts before the plan start.
 //         history.dailyViews gives the last 30 calendar days of account views (including today so far).
 //   PUT   /api/workstreams/insights/:day {views30, views14?} -> {insights}. An Instagram-only
 //         rolling snapshot as of YYYY-MM-DD. Never added to progress. Send {views30:null} to remove.
@@ -232,9 +233,10 @@ export default {
       if (ig) result.instagram = ig.status(req, today, activePlan);
       result.history = history(today, activePlan, result.instagram?.username);
       if (result.instagram?.provider === 'meta') {
-        const { history, daily } = ig.series(today, activePlan);
+        const { history, daily, priorViews } = ig.series(today, activePlan);
         result.history.meta = history;
         result.history.dailyViews = daily;
+        if (priorViews.length) result.history.priorViews = priorViews;
       }
       result.insights = recent.get(today, today) ?? null;
       result.followers = followerSeries.all({ today, username: result.instagram?.username ?? null });
