@@ -5,7 +5,7 @@
 //   GET /api/dashboard/stamp  -> { stamp }   changes whenever food, goals, settings, workouts, meditation,
 //                                            habits or body readings change (the screen polls it every 2 s)
 //   GET /api/dashboard?days=14&today=YYYY-MM-DD
-//       -> { today, dates, generated_at, food, body, workouts, reels, meditation, networth }
+//       -> { today, dates, generated_at, food, body, workouts, reels, meditation, networth, instagram }
 //          days 7..31 (default 14); today defaults to the PC's local date; dates ascend to today
 //
 // food:       { calories, protein, goals: { calories, protein }, plan }     (Food's day totals and goals;
@@ -15,11 +15,15 @@
 //             and its plan ({ start, waypoints }) for the plan lines; latest is null with no readings
 // workouts:   { days: { 'YYYY-MM-DD': [{ id, title, kind, minutes }] } }    kind = the title without its
 //             "Week 3 · " style prefix, e.g. "Upper B"
-// reels:      { days: { 'YYYY-MM-DD': <reels posted> }, checked_at, known_through, stale }
-//             from the reels tracker on this PC (cfg.tracker.url / cfg.tracker.username, the same as
-//             the Reels app). checked_at = the tracker's last successful look at the account; when
-//             that is over 36 hours old, stale is true and days after known_through are unknown,
-//             not "nothing posted".
+// reels:      { source, days: { 'YYYY-MM-DD': <reels posted> }, posts?, checked_at, known_through, stale }
+//             source 'meta': from the Instagram module (Meta), with posts = { 'YYYY-MM-DD': [{ views, likes,
+//             comments, at }] }; else 'tracker': from the reels tracker on this PC (cfg.tracker.url /
+//             cfg.tracker.username, the same as the Reels app). checked_at = the last successful look at the
+//             account; when that is over 36 hours old, stale is true and days after known_through are
+//             unknown, not "nothing posted".
+// instagram:  GET /api/instagram without its per-day posts: { connected, username, followers, checked_at,
+//             refreshed_at, stale, error, latest, posted, totals, … } (see server/apps/instagram.js),
+//             or { connected: false } when no Meta key is installed.
 // meditation: { days: { 'YYYY-MM-DD': { seconds, checked } } }   seconds from the Meditation app's
 //             finished sessions, checked = the Habits habit named "Meditate…" is ticked that day
 // networth:   { net_worth, as_of, points: [{ date, value }], goal: { id, title, start_value, start_date,
@@ -110,6 +114,8 @@ export default {
       return { days };
     }
 
+    // The Instagram card: what the Instagram module answered (a database read on this PC, never a Meta call),
+    // less the per-day posts, which the reels row carries.
     const tracker = String(cfg.tracker?.url || 'http://127.0.0.1:3000').replace(/\/$/, '');
     const username = cfg.tracker?.username || 'jakebeau_';
     const posted = cached(300_000, async () => {
@@ -132,6 +138,7 @@ export default {
       }
       const checked = checked_at ? Date.parse(checked_at) : NaN;
       return {
+        source: 'tracker',
         days,
         checked_at,
         known_through: Number.isFinite(checked) ? localDay(new Date(checked)) : null,
@@ -211,6 +218,7 @@ export default {
       'SELECT COUNT(*) AS n, MAX(id) AS t FROM body_measurements',
       'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM goals',
       'SELECT COUNT(*) AS n, MAX(id) AS t FROM goals_checkins',
+      'SELECT COUNT(*) AS n, MAX(checked_at) || MAX(refreshed_at) AS t FROM instagram_state',
     ];
     const stampStmts = new Map();   // prepared on first use: a table may not exist until its app migrates
     const stamp = () => STAMP_SQL.map((sql) => {
@@ -229,15 +237,23 @@ export default {
       const dates = datesEnding(today, count);
       // Hidden money is not sent at all, so nothing on the screen or in the page can give it away.
       const hideMoney = ctx.settings.get('dashboard.hide_money', true) !== false;
-      const [f, b, w, p, m, n] = await Promise.all([
+      // One read of the Instagram module feeds both the Instagram card and the reels row.
+      let ig = null;
+      let igError = null;
+      try { ig = await local(`/api/instagram?days=${dates.length}&today=${today}`); } catch (err) { igError = err; }
+      const [f, b, w, p, m, n, i] = await Promise.all([
         part('food', () => food(today)),
         part('body', () => body()),
         part('workouts', () => workouts(dates)),
-        part('reels', () => reels(dates)),
+        part('reels', () => (ig && ig.connected ? reelsFromMeta(dates, ig) : reels(dates))),
         part('meditation', () => meditation(dates, today)),
         part('net worth', () => (hideMoney ? { hidden: true } : networth(req))),
+        part('instagram', async () => {
+          if (igError) throw igError;
+          return cardFrom(ig);
+        }),
       ]);
-      return { today, dates, generated_at: new Date().toISOString(), hide_money: hideMoney, food: f, body: b, workouts: w, reels: p, meditation: m, networth: n };
+      return { today, dates, generated_at: new Date().toISOString(), hide_money: hideMoney, food: f, body: b, workouts: w, reels: p, meditation: m, networth: n, instagram: i };
     });
   },
 };
@@ -249,6 +265,35 @@ export default {
 //   { status: 'plan', items: [{ label, calories, protein }], end: { calories, protein } }
 //   { status: 'done' }   both goals met        { status: 'over' }   calories met, protein not
 //   null                 no goals set, or nothing usual to suggest
+// The Instagram card: GET /api/instagram without the per-day posts (those go to the Reels row).
+export function cardFrom(ig) {
+  if (!ig || !ig.connected) return { connected: false };
+  const { posts: _posts, dates: _dates, ...rest } = ig;
+  return rest;
+}
+
+// Reels posted, from Meta when it is connected (every post with its time and numbers, so all 14 days are
+// known at once; the reels tracker is the fallback). Each day lists its reels' views, likes and comments.
+export function reelsFromMeta(dates, ig) {
+  const wanted = new Set(dates);
+  const days = {};
+  const posts = {};
+  for (const p of ig.posts || []) {
+    if (p.kind !== 'REELS' || !wanted.has(p.date)) continue;
+    days[p.date] = (days[p.date] || 0) + 1;
+    (posts[p.date] = posts[p.date] || []).push({ views: p.views, likes: p.likes, comments: p.comments, at: p.posted_at });
+  }
+  const checked = ig.checked_at ? Date.parse(ig.checked_at) : NaN;
+  return {
+    source: 'meta',
+    days,
+    posts,
+    checked_at: ig.checked_at,
+    known_through: Number.isFinite(checked) ? localDay(new Date(checked)) : null,
+    stale: Boolean(ig.stale),
+  };
+}
+
 export function mealPlan(food, usual) {
   const { calories: goalC, protein: goalP } = food.goals;
   if (!goalC || !goalP) return null;

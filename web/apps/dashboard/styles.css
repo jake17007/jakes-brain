@@ -375,6 +375,67 @@
 .app-dashboard .db-chart-hidden { display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--fill); }
 .app-dashboard .db-chart-hidden .db-note { margin: 0; }
 
+/* ------------------------------------------------------------------ instagram */
+
+.app-dashboard .db-insta {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.app-dashboard .db-insta-span { color: var(--muted); font-size: 13px; }
+
+.app-dashboard .db-insta-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 16px;
+}
+
+.app-dashboard .db-insta-stat { min-width: 0; }
+
+.app-dashboard .db-insta-num {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.app-dashboard .db-insta-sub {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-dashboard .db-insta-posts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair);
+}
+
+.app-dashboard .db-insta-posts-head { color: var(--muted); font-size: 13px; font-weight: 600; }
+.app-dashboard .db-insta-post { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.app-dashboard .db-insta-post-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 14px; }
+.app-dashboard .db-insta-when { flex: none; font-weight: 600; }
+/* A caption is only a reminder of which post it is: one line, the rest on hover. */
+.app-dashboard .db-insta-caption { flex: 1 1 auto; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-dashboard .db-insta-views { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.app-dashboard .db-insta-views b { color: var(--text); }
+.app-dashboard .db-insta-post-nums { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.app-dashboard .db-insta-foot {
+  margin-top: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.app-dashboard .db-insta-foot.problem { color: var(--red); }
+
 /* ------------------------------------------------------------------ last 14 days */
 
 .app-dashboard .db-days { --cell-h: 30px; }
@@ -584,9 +645,28 @@
 
   .app-dashboard .db-main {
     display: grid;
-    grid-template-columns: minmax(230px, 0.74fr) minmax(0, 1.36fr) minmax(0, 1.9fr);
+    /* Today | Body | Net worth | Instagram. The row is exactly the room left, so no card runs into the row below. */
+    grid-template-columns: minmax(230px, 0.74fr) minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     min-height: 0;
   }
+
+  /* Body and Net worth sit side by side and follow the same range: one set of range buttons (Body's) is enough. */
+  .app-dashboard .db-main:has(.db-body .db-range) .db-worth .db-range { display: none; }
+  /* Without a scale the buttons stay on Net worth; in a narrow card they go under its name. */
+  .app-dashboard .db-head { flex-wrap: wrap; }
+
+  .app-dashboard .db-insta { min-height: 0; overflow: hidden; gap: clamp(8px, 1.1vh, 18px); }
+  /* Nothing shrinks: what does not fit is left out whole (fitInstagram), never squeezed into what is below. */
+  .app-dashboard .db-insta > * { flex: none; }
+  .app-dashboard .db-insta-span { font-size: clamp(13px, 0.9vw, 17px); }
+  .app-dashboard .db-insta-stats { gap: clamp(8px, 1vh, 18px) clamp(12px, 1vw, 20px); }
+  .app-dashboard .db-insta-num { font-size: clamp(22px, 1.6vw, 34px); }
+  .app-dashboard .db-insta-sub { font-size: clamp(12px, 0.85vw, 16px); }
+  .app-dashboard .db-insta-posts { gap: clamp(6px, 0.9vh, 14px); padding-top: clamp(8px, 1vh, 14px); }
+  .app-dashboard .db-insta-posts-head, .app-dashboard .db-insta-foot { font-size: clamp(12px, 0.85vw, 16px); }
+  .app-dashboard .db-insta-post-top { font-size: clamp(13px, 0.9vw, 17px); }
+  .app-dashboard .db-insta-post-nums { font-size: clamp(12px, 0.8vw, 15px); }
 
   .app-dashboard .db-body { min-height: 0; gap: clamp(6px, 0.7vw, 14px); }
   .app-dashboard .db-body-panel { flex: 1 1 0; }
@@ -613,9 +693,12 @@
   .app-dashboard .db-ring { width: clamp(18px, 1.35vw, 26px); height: clamp(18px, 1.35vw, 26px); }
   .app-dashboard .db-seg button { font-size: clamp(14px, 0.95vw, 18px); min-height: clamp(32px, 2.3vw, 42px); padding: 0 clamp(12px, 1vw, 20px); }
   .app-dashboard .db-figures { gap: 8px clamp(22px, 2.2vw, 48px); }
-  .app-dashboard .db-hero-num { font-size: clamp(48px, 4.2vw, 88px); }
+  .app-dashboard .db-hero-num { font-size: clamp(36px, 2.9vw, 60px); }
   .app-dashboard .db-updated { font-size: clamp(13px, 0.9vw, 17px); }
   .app-dashboard .db-stats { gap: 8px clamp(18px, 1.7vw, 36px); padding-bottom: clamp(4px, 0.6vw, 12px); }
+  /* Net worth's four figures in two tidy rows, so its chart keeps its height in the narrower card. */
+  .app-dashboard .db-worth .db-stats { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); column-gap: clamp(16px, 1.4vw, 30px); }
+  .app-dashboard .db-worth .db-stat-value { font-size: clamp(16px, 1.1vw, 23px); }
   .app-dashboard .db-stat-name { font-size: clamp(13px, 0.9vw, 17px); }
   .app-dashboard .db-stat-value { font-size: clamp(16px, 1.2vw, 25px); }
   .app-dashboard .db-chart { flex: 1 1 0; height: auto; min-height: 120px; font-size: clamp(12px, 0.9vw, 17px); }

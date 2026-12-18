@@ -17,7 +17,7 @@ The first screen is a home screen: a grid of tiles plus a dock. Each tile is one
 
 | app | what it is |
 |---|---|
-| Dashboard | one screen for the PC's monitor: today's calories and protein, smoothed weight and body fat from a Withings scale against their plan, the last 14 days of workouts (by kind), reels posted and meditation, and net worth against the net-worth goal's plan line. `deploy/desktop/open.sh --fullscreen dashboard` (or the "Dashboard" launcher) shows it full screen |
+| Dashboard | one screen for the PC's monitor: today's calories and protein, smoothed weight and body fat from a Withings scale against their plan, the last 14 days of workouts (by kind), reels posted (from Meta, with each reel's views) and meditation, net worth against the net-worth goal's plan line, and the Instagram account's last 14 days from Meta (views, interactions, new followers, the newest posts' numbers). `deploy/desktop/open.sh --fullscreen dashboard` (or the "Dashboard" launcher) shows it full screen |
 | Notes | title + body notes with autosave, search, pin, `#tags` and `[[links]]` |
 | Tasks | checklist (open / done), badge on the tile |
 | Groceries | shopping list grouped by aisle, check items into the cart, "Buy again" chips, badge on the tile |

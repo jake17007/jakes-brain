@@ -558,8 +558,8 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
 ### dashboard  (added 2026-12-06 — "a dashboard for my Linux machine")
 - Tile: id `dashboard`, label "Dashboard", colour #334155, glyph = three panels. First in the grid.
 - No tables. `GET /api/dashboard?days=14&today=YYYY-MM-DD` gathers everything from the other apps
-  (Food's day route, the workout table, the reels tracker, Meditation + the "Meditate" habit, Finances
-  and its linked goal over loopback). Shapes are in the header of `server/apps/dashboard.js`. A part
+  (Food's day route, the workout table, Instagram (Meta) or else the reels tracker, Meditation + the
+  "Meditate" habit, Finances and its linked goal over loopback). Shapes are in the header of `server/apps/dashboard.js`. A part
   whose app is missing or down is `{ unavailable: true }` and the rest still answers.
 - Finances lock: the route passes the caller's `X-Finances-Unlock` token on, so net worth shows on a
   phone only while Finances is unlocked there (else `{ locked: true }` and the card says so). The PC's
@@ -574,10 +574,17 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   Net worth =
   the figure, "against the plan" / "needed from here" / time left, and a chart (first balance → the
   goal's target date, the dashed plan line from the goal's start value on its creation date to its
-  target, and the net-worth line so far); Last 14 days = one row each for
-  workouts (cell = the kind, e.g. "Upper B", coloured by its first word), reels posted and meditation
-  (minutes). A reels day the tracker has not looked at (its last successful look is over 36 hours old)
-  is drawn as an outline, "no data", never as "nothing posted".
+  target, and the net-worth line so far); Instagram = the last 14 days from Meta: views and
+  interactions (each with the change from the 14 days before), new followers (follows minus unfollows,
+  with the total), reels posted, then the newest posts with their views, likes, comments, shares and
+  saves, and reach / profile visits / link taps underneath (see `### instagram`); Last 14 days = one row
+  each for workouts (cell = the kind, e.g. "Upper B", coloured by its first word), reels posted (from
+  Meta, each box showing that day's reel views; the reels tracker only without a Meta key) and
+  meditation (minutes). A reels day nobody has looked at (the last successful look is over 36 hours
+  old) is drawn as an outline, "no data", never as "nothing posted".
+- On the monitor the four cards share one row (Today | Body | Net worth | Instagram). Body and Net worth
+  follow the same range, so only Body shows the range buttons there (Net worth shows them when there is
+  no scale). The Instagram card drops its oldest posts whole when they do not fit.
 - Money is hidden by default: while the setting `dashboard.hide_money` is not false, the route sends
   no net-worth data at all and the card shows the same fixed placeholders and an empty chart box,
   so nothing (length, sign, shape) can be inferred. The card's Show / Hide button flips the
@@ -644,6 +651,24 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   The percentage beside total followers compares them with the final goal.
 - Video items dated today count toward the video plan. Unfinished items carry forward.
   Tap a circle to complete an item or tap its text to edit. Completed work can be reopened.
+
+### instagram  (added 2026-12-18 — "my actual Instagram analytics … use that for the Reels posted habit and backfill it for the past 14 days")
+- No tile: the Dashboard's Instagram card and its Reels posted row show it. Read-only toward Meta.
+- Uses the Work view's Meta key (DATA/instagram/meta.json, mode 600; see `### workstreams`). The key is
+  read on each run, never stored in the database, returned or logged; stored errors are bare codes.
+- Tables `instagram_posts` (each post: time, local date, REELS or FEED, caption, permalink and Meta's
+  numbers) and `instagram_state` (one row: username, followers, times, last error, pause, Meta usage,
+  the 14-day totals now and before as JSON). `GET /api/instagram?days=14&today=` only reads them.
+- Calls (Jake: "make sure you're not hitting any rate limits or coming even close"): every 15 minutes one
+  call (followers + the newest 25 posts); every 2 hours and after midnight a refresh of about 10 calls (the
+  14-day totals now and before, and the numbers of each post from the last 14 days plus the newest 3, each
+  at most once per 90 minutes, 20 at most); about 10 calls an hour in all. Every answer's usage headers
+  are read: from 25% of any Meta limit the 15-minute checks stop and refreshes drop to every 6 hours; at
+  50%, when Meta names a wait, or on a rate-limit error nothing is called for 6 hours (or Meta's wait). A
+  failed run waits 15 minutes; a rejected key waits until the file is replaced. The times are in the
+  database, so restarts never cause extra calls. Page loads never call Meta.
+- Follows and unfollows reach Meta's numbers about two days late; a post deleted on Instagram drops out
+  at the next look.
 
 ### body  (added 2026-12-06 — "line charts of my weight with some smoothing, and my body fat, with goal lines")
 - No tile of its own yet: its readings show on the Dashboard's Body card.

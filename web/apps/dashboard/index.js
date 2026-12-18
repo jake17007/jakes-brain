@@ -3,19 +3,24 @@
 //   Today        calories and protein against the Food goals
 //   Body         weight and body fat: every reading, the smoothed trend and the plan line to the goal
 //   Net worth    the figure, where it stands against the net-worth goal's plan line, and the chart
+//   Instagram    the last 14 days from Meta (views, interactions, new followers, reels posted, each beside
+//                the 14 days before) and the newest posts with their numbers (insta.js)
 //   The charts walk through their ranges by themselves, longest first: Goal (everything, out to
 //   the goal date), 1 year, 1 month. A small ring beside the range buttons fills up until the next
-//   change. A click on a range holds it for a while.
-//   Last 14 days one row each for workouts (which kind), reels posted and meditation
+//   change. A click on a range holds it for a while. On the monitor, with Body and Net worth side by side,
+//   only Body shows the range buttons (both charts follow them).
+//   Last 14 days one row each for workouts (which kind), reels posted (each with its views, from Meta)
+//                and meditation
 //   Hey Claude   the voice assistant's conversation as it happens: what it heard, what it is doing
 //                ("Adding to the food log") and what it said; read from /api/voice every 2 s
 // Work uses its own /api/workstreams endpoints. The original metrics come from GET /api/dashboard (server/apps/dashboard.js). It refreshes every minute, and
-// within about 2 s of a change on the PC (food, workouts, meditation, body, goals: /api/dashboard/stamp).
+// within about 2 s of a change on the PC (food, workouts, meditation, body, goals, Instagram: /api/dashboard/stamp).
 // On a device where Finances is locked, the net-worth card says so instead of showing numbers.
 import * as kit from '../../kit.js';
 import { drawWorth, dayNum, planAt, money, compact } from './chart.js';
 import { drawBody, dayFloat, planLine } from './body.js';
 import { workstreams } from './work.js';
+import { renderInstagram, fitInstagram, cellCount } from './insta.js';
 
 const { api, el, fmt, navbar, nav } = kit;
 
@@ -65,13 +70,14 @@ export default {
       body: el('section', { class: 'db-card db-body', 'aria-label': 'Body' }),
       bodyCharts: [],
       worth: el('section', { class: 'db-card db-worth', 'aria-label': 'Net worth' }),
+      insta: el('section', { class: 'db-card db-insta', 'aria-label': 'Instagram' }),
       days: el('section', { class: 'db-card db-days', 'aria-label': `Last ${DAYS} days` }),
       voice: el('section', { class: 'db-card db-voice', 'aria-label': 'Hey Claude' }),
       chart: null,
     };
     root.append(bar, el('div', { class: 'db' },
       el('section', { class: 'db-pillars', 'aria-label': 'What matters' }, PILLARS.map((text) => el('h2', { class: 'db-pillar', text }))),
-      el('div', { class: 'db-main' }, els.today, els.body, els.worth),
+      el('div', { class: 'db-main' }, els.today, els.body, els.worth, els.insta),
       el('div', { class: 'db-bottom' }, els.days, els.voice), work));
     s = { els, data: null, seen: '', range: 'goal', cycleStart: Date.now(), nextAt: Date.now() + CYCLE_MS, listeners: [], timers: [], observer: null, loading: false, voiceSeen: null };
 
@@ -87,7 +93,7 @@ export default {
     const usingWork = () => { s.automatic = false; hold(HOLD_AFTER_CLICK_MS); };
     listen(work, 'keydown', usingWork);
     listen(work, 'click', usingWork);
-    for (const box of [els.today, els.body, els.worth, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
+    for (const box of [els.today, els.body, els.worth, els.insta, els.days]) box.append(el('p', { class: 'db-note', text: 'Loading…' }));
     tick();
     load();
     loadVoice();
@@ -100,10 +106,11 @@ export default {
     listen(window, 'jakesdata:foreground', load);
     listen(document, 'visibilitychange', () => { if (!document.hidden) load(); });
     if (typeof ResizeObserver === 'function') {
-      s.observer = new ResizeObserver(() => { drawChart(); drawBodyCharts(); fitCells(); });
+      s.observer = new ResizeObserver(() => { drawChart(); drawBodyCharts(); fitCells(); fitInstagram(els.insta); });
       s.observer.observe(els.worth);
       s.observer.observe(els.body);
       s.observer.observe(els.days);
+      s.observer.observe(els.insta);
     }
   },
 
@@ -153,7 +160,7 @@ async function load() {
   } catch (err) {
     if (s === mine && !s.data) {
       const text = err && err.status ? `Couldn't load: ${err.message}` : "Couldn't reach the PC";
-      for (const box of [s.els.today, s.els.body, s.els.worth, s.els.days]) box.replaceChildren(el('p', { class: 'db-note', text }));
+      for (const box of [s.els.today, s.els.body, s.els.worth, s.els.insta, s.els.days]) box.replaceChildren(el('p', { class: 'db-note', text }));
     }
   } finally {
     mine.loading = false;
@@ -350,6 +357,7 @@ function render() {
   renderToday();
   renderBody();
   renderWorth();
+  renderInstagram(s.els.insta, s.data.instagram, { today: s.data.today });
   renderDays();
 }
 
@@ -373,10 +381,10 @@ function renderToday() {
     box.replaceChildren(label('Today'), note('Food is not available right now.'));
     return;
   }
-  box.replaceChildren(label('Today'),
+  box.replaceChildren(...[label('Today'),
     meter('Calories', food.calories, food.goals.calories, ''),
     meter('Protein', food.protein, food.goals.protein, 'g'),
-    hitIt(food));
+    hitIt(food)].filter(Boolean));
 }
 
 // "To hit it": the one or two usual foods that would finish the day, and where that lands.
@@ -568,16 +576,35 @@ function renderDays() {
     rows.push({ name: 'Workouts', cells, legend: [...legend.values()] });
   } else rows.push({ name: 'Workouts', cells: dates.map(() => ({ state: 'unknown', title: 'Workout is not available right now' })), sub: 'Not available' });
 
-  // Reels: the tracker's record of what was posted. Days it has not looked at are unknown.
+  // Reels: what was posted (from Meta, or the reels tracker without it); with Meta each box shows the
+  // views its reels have had so far. Days nobody has looked at are unknown, never "nothing posted".
+  const source = reels && reels.source === 'meta' ? 'Meta' : 'the reels tracker';
   if (reels && !reels.unavailable) {
     const cells = dates.map((date) => {
       const count = reels.days[date] || 0;
-      if (count) return { state: 'on', slot: REELS_SLOT, text: count > 1 ? String(count) : '', short: count > 1 ? String(count) : '', title: `${longDay(date)}: ${count} reel${count === 1 ? '' : 's'} posted` };
-      if (reels.stale && (!reels.known_through || date > reels.known_through)) return { state: 'unknown', title: `${longDay(date)}: no data (the reels tracker has not checked Instagram since ${reels.known_through ? longDay(reels.known_through) : 'it was set up'})` };
+      if (count) {
+        const list = (reels.posts && reels.posts[date]) || [];
+        const measured = list.filter((r) => Number.isFinite(r.views));
+        const views = measured.length ? cellCount(measured.reduce((sum, r) => sum + r.views, 0)) : '';
+        const each = list.map((r) => [
+          Number.isFinite(r.views) ? `${num(r.views)} views` : null,
+          Number.isFinite(r.likes) ? `${num(r.likes)} likes` : null,
+          Number.isFinite(r.comments) ? `${num(r.comments)} comments` : null,
+        ].filter(Boolean).join(', ')).filter(Boolean);
+        return {
+          state: 'on', slot: REELS_SLOT,
+          text: count > 1 ? (views ? `${count} · ${views}` : String(count)) : views,
+          short: views || (count > 1 ? String(count) : ''),
+          title: `${longDay(date)}: ${count} reel${count === 1 ? '' : 's'} posted${each.length ? ` (${each.join('; ')})` : ''}`,
+        };
+      }
+      if (reels.stale && (!reels.known_through || date > reels.known_through)) return { state: 'unknown', title: `${longDay(date)}: no data (${source} has not been checked since ${reels.known_through ? longDay(reels.known_through) : 'it was set up'})` };
       return { state: 'off', title: `${longDay(date)}: nothing posted` };
     });
-    rows.push({ name: 'Reels posted', cells, sub: reels.stale ? `No data since ${reels.known_through ? fmt.date(local(reels.known_through)) : 'setup'}` : '' });
-  } else rows.push({ name: 'Reels posted', cells: dates.map(() => ({ state: 'unknown', title: 'The reels tracker is not answering' })), sub: 'Tracker not answering' });
+    const sub = reels.stale ? `No data since ${reels.known_through ? fmt.date(local(reels.known_through)) : 'setup'}`
+      : reels.source === 'meta' ? 'Views per reel' : '';
+    rows.push({ name: 'Reels posted', cells, sub });
+  } else rows.push({ name: 'Reels posted', cells: dates.map(() => ({ state: 'unknown', title: 'Instagram is not answering' })), sub: 'Not answering' });
 
   if (meditation && !meditation.unavailable) {
     const cells = dates.map((date) => {

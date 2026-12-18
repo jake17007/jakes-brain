@@ -95,6 +95,8 @@ export function drawWorth(box, { points, goal, today, view }) {
   const tN = dayNum(today);
   const all = points.map((p) => ({ n: dayNum(p.date), v: p.value }));
   const goalView = view === 'goal' && goal;
+  // In a short chart fewer lines on the money axis, so their labels never crowd (two text heights apart).
+  const room = Math.max(2, Math.floor((H - Math.ceil(fontPx * 2.1) - Math.ceil(fontPx * 2)) / (fontPx * 2)));
 
   let pts = all;
   let x0;
@@ -107,7 +109,7 @@ export function drawWorth(box, { points, goal, today, view }) {
     x1 = Math.max(dayNum(goal.target_date), tN);
     const lo = Math.min(0, goal.start_value, ...all.map((p) => p.v));
     const hi = Math.max(goal.target_value, ...all.map((p) => p.v));
-    step = niceStep((hi - Math.min(0, lo)) / 5);
+    step = niceStep((hi - Math.min(0, lo)) / Math.min(5, room));
     yLo = lo < 0 ? lo - (hi - lo) * 0.035 : 0;
     yHi = hi;
   } else {
@@ -126,7 +128,7 @@ export function drawWorth(box, { points, goal, today, view }) {
     const lo = Math.min(...inView);
     const hi = Math.max(...inView);
     const span = hi - lo || Math.max(1, Math.abs(hi) * 0.1);
-    step = niceStep(span / 3);
+    step = niceStep(span / Math.min(3, room));
     yLo = Math.floor((lo - span * 0.1) / step) * step;
     yHi = Math.ceil((hi + span * 0.1) / step) * step;
   }
