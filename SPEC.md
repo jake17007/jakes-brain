@@ -579,7 +579,9 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
   with the total), reels posted, then the newest posts with their views, likes, comments, shares and
   saves, and reach / profile visits / link taps underneath (see `### instagram`); Last 14 days = one row
   each for workouts (cell = the kind, e.g. "Upper B", coloured by its first word), reels posted (from
-  Meta, each box showing that day's reel views; the reels tracker only without a Meta key) and
+  Meta, each box showing the views of each reel that day, two or three reels stacked as separate
+  numbers and never summed; a reel posted before 4 AM counts for the day before, the night it went
+  up; the reels tracker only without a Meta key) and
   meditation (minutes). A reels day nobody has looked at (the last successful look is over 36 hours
   old) is drawn as an outline, "no data", never as "nothing posted".
 - On the monitor the four cards share one row (Today | Body | Net worth | Instagram). Body and Net worth

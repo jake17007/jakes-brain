@@ -521,6 +521,16 @@
 }
 
 .app-dashboard .db-cell.on { background: var(--s1); }
+/* Several reels on one day: one number each, stacked, with a hairline between them. */
+.app-dashboard .db-cell.stack { flex-direction: column; line-height: 1.08; }
+.app-dashboard .db-cell.stack3 { line-height: 1.02; }
+.app-dashboard .db-cell.stack3 .db-cell-part { font-size: 0.68em; }
+.app-dashboard .db-cell.stack3 .db-cell-rule { margin: 0; }
+.app-dashboard .db-cell.stack .db-cell-count,
+.app-dashboard .db-cell.stack.folded .db-cell-part,
+.app-dashboard .db-cell.stack.folded .db-cell-rule { display: none; }
+.app-dashboard .db-cell.stack.folded .db-cell-count { display: block; }
+.app-dashboard .db-cell-rule { flex: none; width: 56%; height: 1px; margin: 1px 0; background: currentColor; opacity: 0.4; }
 /* No data is not the same as "didn't": an outline, no fill. */
 .app-dashboard .db-cell.unknown { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
 

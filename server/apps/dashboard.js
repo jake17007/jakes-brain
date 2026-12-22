@@ -17,7 +17,8 @@
 //             "Week 3 · " style prefix, e.g. "Upper B"
 // reels:      { source, days: { 'YYYY-MM-DD': <reels posted> }, posts?, checked_at, known_through, stale }
 //             source 'meta': from the Instagram module (Meta), with posts = { 'YYYY-MM-DD': [{ views, likes,
-//             comments, at }] }; else 'tracker': from the reels tracker on this PC (cfg.tracker.url /
+//             comments, at }] } earliest first, where a reel posted before 4 AM counts for the day before
+//             (the night it went up); else 'tracker': from the reels tracker on this PC (cfg.tracker.url /
 //             cfg.tracker.username, the same as the Reels app). checked_at = the last successful look at the
 //             account; when that is over 36 hours old, stale is true and days after known_through are
 //             unknown, not "nothing posted".
@@ -272,16 +273,28 @@ export function cardFrom(ig) {
   return rest;
 }
 
+// A reel belongs to the night it went up: the reels day runs from 4 AM to 4 AM, so one posted at
+// 12:30 AM counts for the day before, as he would count it.
+const REEL_DAY_STARTS_HOUR = 4;
+export function reelDay(postedAt) {
+  const ms = Date.parse(postedAt);
+  return Number.isFinite(ms) ? localDay(new Date(ms - REEL_DAY_STARTS_HOUR * 3_600_000)) : null;
+}
+
 // Reels posted, from Meta when it is connected (every post with its time and numbers, so all 14 days are
-// known at once; the reels tracker is the fallback). Each day lists its reels' views, likes and comments.
+// known at once; the reels tracker is the fallback). Each day lists its reels' views, likes and comments,
+// earliest first.
 export function reelsFromMeta(dates, ig) {
   const wanted = new Set(dates);
   const days = {};
   const posts = {};
-  for (const p of ig.posts || []) {
-    if (p.kind !== 'REELS' || !wanted.has(p.date)) continue;
-    days[p.date] = (days[p.date] || 0) + 1;
-    (posts[p.date] = posts[p.date] || []).push({ views: p.views, likes: p.likes, comments: p.comments, at: p.posted_at });
+  const reels = (ig.posts || []).filter((p) => p.kind === 'REELS')
+    .map((p) => ({ p, date: reelDay(p.posted_at) || p.date }))
+    .sort((a, b) => String(a.p.posted_at).localeCompare(String(b.p.posted_at)));
+  for (const { p, date } of reels) {
+    if (!wanted.has(date)) continue;
+    days[date] = (days[date] || 0) + 1;
+    (posts[date] = posts[date] || []).push({ views: p.views, likes: p.likes, comments: p.comments, at: p.posted_at });
   }
   const checked = ig.checked_at ? Date.parse(ig.checked_at) : NaN;
   return {

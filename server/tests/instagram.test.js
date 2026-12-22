@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import instagram, { createInstagram, usageFrom, periods, metaTime, classify } from '../apps/instagram.js';
-import { reelsFromMeta, cardFrom } from '../apps/dashboard.js';
+import { reelsFromMeta, reelDay, cardFrom } from '../apps/dashboard.js';
 import { shortCount, cellCount, versus } from '../../web/apps/dashboard/insta.js';
 
 const TOKEN = 'test-meta-token-long-enough-0123456789';
@@ -227,21 +227,32 @@ test('without a key file nothing is called and the route says so', async (t) => 
 });
 
 test('dashboard: the Reels row comes from Meta, one box per day with each reel\'s numbers', () => {
+  // Posted times are local wall-clock times, as he sees them.
+  const posted = (day, time) => new Date(at(day, time)).toISOString();
   const ig = {
     connected: true, stale: false, checked_at: new Date(at('2030-03-11', '10:00:00')).toISOString(),
     dates: ['2030-03-09', '2030-03-10', '2030-03-11'], latest: [], totals: null,
     posts: [
-      { id: '1', kind: 'REELS', date: '2030-03-09', posted_at: '2030-03-09T20:00:00.000Z', views: 100, likes: 5, comments: 1 },
-      { id: '2', kind: 'FEED', date: '2030-03-10', posted_at: '2030-03-10T20:00:00.000Z', views: 50, likes: 2, comments: 0 },
-      { id: '3', kind: 'REELS', date: '2030-03-11', posted_at: '2030-03-11T09:00:00.000Z', views: 7, likes: 1, comments: 0 },
-      { id: '4', kind: 'REELS', date: '2030-03-11', posted_at: '2030-03-11T13:00:00.000Z', views: null, likes: null, comments: null },
-      { id: '5', kind: 'REELS', date: '2030-02-01', posted_at: '2030-02-01T13:00:00.000Z', views: 1, likes: 1, comments: 1 },
+      { id: '5', kind: 'REELS', date: '2030-02-01', posted_at: posted('2030-02-01', '13:00:00'), views: 1, likes: 1, comments: 1 },
+      { id: '6', kind: 'REELS', date: '2030-03-09', posted_at: posted('2030-03-09', '03:59:00'), views: 3, likes: 0, comments: 0 },
+      { id: '1', kind: 'REELS', date: '2030-03-09', posted_at: posted('2030-03-09', '20:00:00'), views: 100, likes: 5, comments: 1 },
+      { id: '2', kind: 'FEED', date: '2030-03-10', posted_at: posted('2030-03-10', '20:00:00'), views: 50, likes: 2, comments: 0 },
+      { id: '7', kind: 'REELS', date: '2030-03-11', posted_at: posted('2030-03-11', '00:30:00'), views: 40, likes: 2, comments: 0 },
+      { id: '3', kind: 'REELS', date: '2030-03-11', posted_at: posted('2030-03-11', '04:00:00'), views: 7, likes: 1, comments: 0 },
+      { id: '4', kind: 'REELS', date: '2030-03-11', posted_at: posted('2030-03-11', '13:00:00'), views: null, likes: null, comments: null },
     ],
   };
   const row = reelsFromMeta(ig.dates, ig);
   assert.equal(row.source, 'meta');
-  assert.deepEqual(row.days, { '2030-03-09': 1, '2030-03-11': 2 }, 'carousels and older reels are left out');
-  assert.deepEqual(row.posts['2030-03-11'].map((r) => r.views), [7, null]);
+  assert.deepEqual(row.days, { '2030-03-09': 1, '2030-03-10': 1, '2030-03-11': 2 },
+    'carousels and older reels are left out, and a reel posted before 4 AM counts for the day before');
+  assert.deepEqual(row.posts['2030-03-10'].map((r) => r.views), [40], 'the 12:30 AM reel belongs to the night it went up');
+  assert.deepEqual(row.posts['2030-03-11'].map((r) => r.views), [7, null], 'earliest first; 4 AM starts the new day');
+  assert.equal(reelDay(posted('2030-03-09', '03:59:00')), '2030-03-08');
+  assert.equal(reelDay(posted('2030-03-09', '23:42:00')), '2030-03-09');
+  assert.equal(reelDay('not a time'), null);
+  // Meta's list in any order gives the same row.
+  assert.deepEqual(reelsFromMeta(ig.dates, { ...ig, posts: [...ig.posts].reverse() }).posts, row.posts);
   assert.equal(row.known_through, '2030-03-11');
   assert.equal(row.stale, false);
   const card = cardFrom(ig);

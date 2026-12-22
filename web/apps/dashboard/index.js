@@ -577,7 +577,7 @@ function renderDays() {
   } else rows.push({ name: 'Workouts', cells: dates.map(() => ({ state: 'unknown', title: 'Workout is not available right now' })), sub: 'Not available' });
 
   // Reels: what was posted (from Meta, or the reels tracker without it); with Meta each box shows the
-  // views its reels have had so far. Days nobody has looked at are unknown, never "nothing posted".
+  // views each of its reels has had so far (the server counts a reel posted before 4 AM for the day before). Days nobody has looked at are unknown, never "nothing posted".
   const source = reels && reels.source === 'meta' ? 'Meta' : 'the reels tracker';
   if (reels && !reels.unavailable) {
     const cells = dates.map((date) => {
@@ -591,11 +591,16 @@ function renderDays() {
           Number.isFinite(r.likes) ? `${num(r.likes)} likes` : null,
           Number.isFinite(r.comments) ? `${num(r.comments)} comments` : null,
         ].filter(Boolean).join(', ')).filter(Boolean);
+        const title = `${longDay(date)}: ${count} reel${count === 1 ? '' : 's'} posted${each.length ? ` (${each.join('; ')})` : ''}`;
+        // Two or three reels on one day each keep their own number, stacked in the box, so none hides
+        // inside a sum ('…' = posted, not measured yet). More than that: the count and the total.
+        if (list.length === count && count > 1 && count <= 3) {
+          return { state: 'on', slot: REELS_SLOT, title, stack: list.map((r) => (Number.isFinite(r.views) ? cellCount(r.views) : '…')) };
+        }
         return {
-          state: 'on', slot: REELS_SLOT,
-          text: count > 1 ? (views ? `${count} · ${views}` : String(count)) : views,
-          short: views || (count > 1 ? String(count) : ''),
-          title: `${longDay(date)}: ${count} reel${count === 1 ? '' : 's'} posted${each.length ? ` (${each.join('; ')})` : ''}`,
+          state: 'on', slot: REELS_SLOT, title,
+          text: count > 1 ? (views ? `${count} · ${views}` : `${count}×`) : views,
+          short: count > 1 ? `${count}×` : '',
         };
       }
       if (reels.stale && (!reels.known_through || date > reels.known_through)) return { state: 'unknown', title: `${longDay(date)}: no data (${source} has not been checked since ${reels.known_through ? longDay(reels.known_through) : 'it was set up'})` };
@@ -637,8 +642,10 @@ function renderDays() {
         el('span', { text: row.name }),
         row.legend && row.legend.length > 1 ? el('span', { class: 'db-legend' }, row.legend.map((k) => el('span', { class: 'db-legend-item' }, el('i', { class: `db-swatch s${k.slot}` }), k.text))) : null,
         row.sub ? el('span', { class: 'db-rowsub', text: row.sub }) : null),
-      row.cells.map((cell) => el('div', { class: `db-cell ${cell.state}${cell.slot ? ` s${cell.slot}` : ''}`, title: cell.title, role: 'img', 'aria-label': cell.title },
-        cell.text ? el('span', { class: 'db-cell-text', dataset: { full: cell.text, short: cell.short || '' }, text: cell.text }) : null)),
+      row.cells.map((cell) => el('div', { class: `db-cell ${cell.state}${cell.slot ? ` s${cell.slot}` : ''}${cell.stack ? ` stack stack${cell.stack.length}` : ''}`, title: cell.title, role: 'img', 'aria-label': cell.title },
+        cell.stack ? [cell.stack.flatMap((text, i) => [i ? el('i', { class: 'db-cell-rule' }) : null, el('span', { class: 'db-cell-text db-cell-part', dataset: { full: text, short: '' }, text })]),
+          el('span', { class: 'db-cell-text db-cell-count', dataset: { full: `${cell.stack.length}×`, short: '' }, text: `${cell.stack.length}×` })]
+          : cell.text ? el('span', { class: 'db-cell-text', dataset: { full: cell.text, short: cell.short || '' }, text: cell.text }) : null)),
       el('div', { class: 'db-rowtotal' }, known.length
         ? [el('b', { text: String(done) }), el('span', { text: ` of ${known.length}` })]
         : el('span', { text: 'No data' }))));
@@ -651,6 +658,14 @@ function renderDays() {
 // and the legend still say what it is). Never a clipped label.
 function fitCells() {
   if (!s) return;
+  // A stacked box shows every reel's number or, when one of them does not fit (a phone), just how many.
+  for (const cell of s.els.days.querySelectorAll('.db-cell.stack')) {
+    const room = cell.clientWidth - 4;
+    cell.classList.remove('folded');
+    const parts = [...cell.querySelectorAll('.db-cell-part')];
+    for (const part of parts) part.textContent = part.dataset.full;
+    cell.classList.toggle('folded', parts.some((part) => part.scrollWidth > room));
+  }
   for (const text of s.els.days.querySelectorAll('.db-cell-text')) {
     const room = text.parentElement.clientWidth - 4;
     for (const candidate of [text.dataset.full, text.dataset.short, '']) {
