@@ -11,6 +11,7 @@
     "calendar",
     "tasks",
     "grocery",
+    "fridge",
     "reminders",
     "workout",
     "food",
@@ -93,6 +94,10 @@
       "label": "Reminders",
       "color": "#c2410c",
       "badge": "/api/reminders/badge"
+    },
+    "fridge": {
+      "label": "Fridge",
+      "color": "#087F83"
     },
     "grocery": {
       "label": "Groceries",
