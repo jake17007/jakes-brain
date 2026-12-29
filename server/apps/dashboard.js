@@ -27,27 +27,14 @@
 //             or { connected: false } when no Meta key is installed.
 // meditation: { days: { 'YYYY-MM-DD': { seconds, checked } } }   seconds from the Meditation app's
 //             finished sessions, checked = the Habits habit named "Meditate…" is ticked that day
-// networth:   { net_worth, as_of, points: [{ date, value }], goal: { id, title, start_value, start_date,
-//               target_value, target_date } | null }   goal = the goal Finances is linked to
-//             or { locked: true } while Finances is locked, or { empty: true } with no accounts.
-// hide_money: true unless the setting `dashboard.hide_money` is false (PATCH /api/settings). While it is
-//             true networth is just { hidden: true }: no figure, no history, no goal amounts leave the server,
-//             and the Dashboard shows the same fixed placeholder whatever the numbers are.
+// networth: always { hidden: true }, hide_money: true. The separate PIN-protected
+// POST /api/dashboard/networth/unlock in finances.js returns a single chart snapshot.
 // A part whose app is missing or unreachable is { unavailable: true }; the rest still answers.
-//
-// Finances lock: this route follows it. The caller's X-Finances-Unlock token is passed on, so a
-// phone sees net worth here only while Finances is unlocked there. The one exception is the PC's
-// own screen (a browser on this machine talking to this port directly), which is not asked for the
-// PIN: a wall display cannot type one every five minutes. The public gateway forwards a fixed
-// list of headers that leaves Sec-Fetch-Site out, and every other device is not loopback, so
-// neither can pass for the PC's screen.
 import { createHash } from 'node:crypto';
 import { HttpError } from '../http.js';
 import { cached, day, localDay } from './_lib.js';
 
 const MAIN_PORT = Number(process.env.JAKESDATA_PORT) || 4800;
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-const OWN_HOSTS = new Set([`localhost:${MAIN_PORT}`, `127.0.0.1:${MAIN_PORT}`, `[::1]:${MAIN_PORT}`]);
 const STALE_MS = 36 * 3600_000;
 const PREFIX = /^(week|wk|day|phase|block|cycle)\s*\d+$/i;
 
@@ -58,8 +45,8 @@ export default {
     const { db, cfg, tools, log } = ctx;
 
     // Another app's route, over loopback, so that app keeps its own rules.
-    async function local(path, headers = {}) {
-      const res = await fetch(`http://127.0.0.1:${MAIN_PORT}${path}`, { headers, signal: AbortSignal.timeout(8000) });
+    async function local(path) {
+      const res = await fetch(`http://127.0.0.1:${MAIN_PORT}${path}`, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) {
         const err = new Error(`GET ${path.split('?')[0]} -> HTTP ${res.status}`);
         err.status = res.status;
@@ -176,39 +163,9 @@ export default {
       };
     }
 
-    async function networth(req) {
-      const trusted = ownScreen(req) || req.headers['x-jakesdata-connector'] === '1';
-      const headers = trusted ? { 'X-JakesData-Connector': '1' } : { 'X-Finances-Unlock': String(req.headers['x-finances-unlock'] || '') };
-      let overview;
-      let history;
-      try {
-        [overview, history] = await Promise.all([local('/api/finances', headers), local('/api/finances/history?days=all', headers)]);
-      } catch (err) {
-        if (err.status === 423) return { locked: true };
-        throw err;
-      }
-      if (!(overview.accounts || []).some((a) => !a.hidden)) return { empty: true };
-      let goal = null;
-      if (overview.goal_link) {
-        const g = (await local(`/api/goals/${overview.goal_link.goal_id}`)).goal;
-        if (g && g.target_value !== null && g.target_date) {
-          goal = {
-            id: g.id, title: g.title, start_value: g.start_value ?? 0, start_date: localDay(new Date(g.created_at)),
-            target_value: g.target_value, target_date: g.target_date,
-          };
-        }
-      }
-      return {
-        net_worth: overview.summary.net_worth,
-        as_of: overview.sync ? overview.sync.last_success : null,
-        points: (history.points || []).map((p) => ({ date: p.date, value: p.net_worth })),
-        goal,
-      };
-    }
-
     // A cheap fingerprint of the tables on this PC that the Dashboard reads. The screen asks for it every
     // 2 s and fetches the whole Dashboard only when it changes, so a meal logged through Claude shows
-    // up within a couple of seconds. Money is left out on purpose (it refreshes with the minute poll).
+    // up within a couple of seconds. The chart is separate and never refreshes from this route.
     const STAMP_SQL = [
       'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM food_entries',
       'SELECT COUNT(*) AS n, MAX(updated_at) AS t FROM settings',
@@ -236,25 +193,22 @@ export default {
       const count = query.days === undefined || query.days === '' ? 14 : Number(query.days);
       if (!Number.isInteger(count) || count < 7 || count > 31) throw new HttpError(400, 'days must be 7..31');
       const dates = datesEnding(today, count);
-      // Hidden money is not sent at all, so nothing on the screen or in the page can give it away.
-      const hideMoney = ctx.settings.get('dashboard.hide_money', true) !== false;
       // One read of the Instagram module feeds both the Instagram card and the reels row.
       let ig = null;
       let igError = null;
       try { ig = await local(`/api/instagram?days=${dates.length}&today=${today}`); } catch (err) { igError = err; }
-      const [f, b, w, p, m, n, i] = await Promise.all([
+      const [f, b, w, p, m, i] = await Promise.all([
         part('food', () => food(today)),
         part('body', () => body()),
         part('workouts', () => workouts(dates)),
         part('reels', () => (ig && ig.connected ? reelsFromMeta(dates, ig) : reels(dates))),
         part('meditation', () => meditation(dates, today)),
-        part('net worth', () => (hideMoney ? { hidden: true } : networth(req))),
         part('instagram', async () => {
           if (igError) throw igError;
           return cardFrom(ig);
         }),
       ]);
-      return { today, dates, generated_at: new Date().toISOString(), hide_money: hideMoney, food: f, body: b, workouts: w, reels: p, meditation: m, networth: n, instagram: i };
+      return { today, dates, generated_at: new Date().toISOString(), hide_money: true, food: f, body: b, workouts: w, reels: p, meditation: m, networth: { hidden: true }, instagram: i };
     });
   },
 };
@@ -368,13 +322,6 @@ function servings(label, q) {
 // "PB toast on whole wheat (1 slice)" -> "PB toast".
 function shortName(name) {
   return String(name).split(/\s+[-–—]\s+|\s*\(|\s+on\s+/)[0].trim() || String(name);
-}
-
-// The PC's own screen: see "Finances lock" in the header.
-function ownScreen(req) {
-  return LOOPBACK.has(req.socket.remoteAddress)
-    && req.headers['sec-fetch-site'] === 'same-origin'
-    && OWN_HOSTS.has(String(req.headers.host || ''));
 }
 
 // "Week 3 · Upper B" -> "Upper B": a leading "Week 3" / "Day 2" part says when, not what.

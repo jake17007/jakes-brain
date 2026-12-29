@@ -23,6 +23,8 @@
 //   POST   /api/finances/lock/device            -> { device_id, device_key }   (needs an unlocked token) a key the
 //                                                iPhone keeps in its Keychain behind Face ID / the passcode
 //   POST   /api/finances/lock/now               -> 204  forgets the caller's unlock token
+//   POST   /api/dashboard/networth/unlock {pin} -> { networth }  one chart snapshot only.
+//          Uses a separate four-digit PIN set on the PC. Never unlocks the Finances app.
 //   PUT    /api/finances/goal {goal}          -> same as GET /api/finances. goal = an active goal measured in "$"
 //                                                with a target, 0 = off, null = automatic (see below)
 //
@@ -62,6 +64,7 @@ import path from 'node:path';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readJsonBody, sendEmpty, HttpError } from '../http.js';
 import { now, text, localDay } from './_lib.js';
+import { chartPinGuard } from './_dashboard_pin.js';
 
 export const TYPES = ['cash', 'credit', 'investment', 'crypto', 'loan', 'other'];
 const SYNC_EVERY_MS = 4 * 3600_000;
@@ -279,6 +282,28 @@ export default {
     setInterval(() => { sync('schedule'); }, SYNC_EVERY_MS).unref();
 
     r.get('/api/finances', (req) => { guard(req); return overview(); });
+
+    // Only this response contains the Dashboard's money data. Read the aggregate
+    // here so the Dashboard never needs an account list or a Finances credential.
+    const verifyChartPin = chartPinGuard(ctx.dataDir);
+    r.post('/api/dashboard/networth/unlock', async (req) => {
+      if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+        throw new HttpError(415, 'Send JSON.');
+      }
+      const { pin } = await readJsonBody(req, { limit: 256 });
+      await verifyChartPin(pin);
+      const { accounts, summary, sync } = repo.overview();
+      if (!accounts.some((a) => !a.hidden)) return { networth: { empty: true } };
+      const g = linkedGoal()?.row;
+      const goal = g && g.target_value !== null && g.target_date ? {
+        id: g.id, title: g.title, start_value: g.start_value ?? 0, start_date: localDay(new Date(g.created_at)),
+        target_value: g.target_value, target_date: g.target_date,
+      } : null;
+      return { networth: {
+        net_worth: summary.net_worth, as_of: sync.last_success, goal,
+        points: repo.history(null).map((p) => ({ date: p.date, value: p.net_worth })),
+      } };
+    });
 
     r.get('/api/finances/history', (req, res, { query }) => {
       guard(req);

@@ -307,11 +307,33 @@
 }
 
 .app-dashboard .db-locked {
+  flex: 1;
+  min-height: 180px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   gap: 12px;
 }
+
+.app-dashboard .db-locked .db-note { margin: 0; font-size: 14px; }
+.app-dashboard .db-masked { font-size: 32px; letter-spacing: .1em; color: var(--grey); }
+.app-dashboard .db-pin { width: min(100%, 160px); font-weight: 600; }
+.app-dashboard .db-pin input { margin-top: 10px; text-align: center; font-size: 22px; letter-spacing: .3em; padding-right: calc(12px - .3em); }
+.app-dashboard .db-head-left { display: flex; align-items: center; gap: 12px; }
+.app-dashboard .db-worth .db-head { flex-wrap: wrap; }
+.app-dashboard .db-reveal {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+}
+.app-dashboard .db-locked .db-reveal { width: min(100%, 160px); background: var(--text); color: var(--card); font-size: 16px; }
+.app-dashboard .db-reveal:active, .app-dashboard .db-reveal:disabled { opacity: .6; }
 
 .app-dashboard .db-chart {
   position: relative;
@@ -367,13 +389,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-
-/* Money hidden: fixed placeholders in place of every figure, and no chart at all. */
-.app-dashboard .db-head-left { display: flex; align-items: center; gap: 12px; }
-.app-dashboard .db-reveal { min-height: 30px; padding: 0 10px; border-radius: 8px; background: var(--fill); color: var(--muted); font-size: 13px; }
-.app-dashboard .db-masked, .app-dashboard .db-masked .db-stat-value { color: var(--grey); letter-spacing: 0.08em; }
-.app-dashboard .db-chart-hidden { display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--fill); }
-.app-dashboard .db-chart-hidden .db-note { margin: 0; }
 
 /* ------------------------------------------------------------------ instagram */
 
@@ -698,7 +713,22 @@
   .app-dashboard .db-track { height: clamp(10px, 0.75vw, 14px); margin-top: clamp(8px, 0.8vw, 16px); }
   .app-dashboard .db-meter-note { font-size: clamp(14px, 1vw, 19px); }
 
-  .app-dashboard .db-worth { min-height: 0; gap: clamp(6px, 0.7vw, 14px); }
+  .app-dashboard .db-worth {
+    min-height: 0;
+    gap: clamp(6px, 0.7vw, 14px);
+    container: worth / size;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* On short monitors keep Hide and the graph in view, with the breakdown below. */
+  @container worth (height < 360px) {
+    .app-dashboard .db-worth .db-head { position: sticky; top: 0; z-index: 2; background: var(--card); }
+    .app-dashboard .db-worth .db-figures { display: contents; }
+    .app-dashboard .db-worth .db-stats { order: 1; }
+    .app-dashboard .db-worth .db-hero-num { font-size: 30px; }
+    .app-dashboard .db-worth .db-chart { font-size: 11px; }
+    .app-dashboard .db-worth .db-locked { gap: 8px; }
+  }
   .app-dashboard .db-range { gap: clamp(10px, 0.8vw, 16px); }
   .app-dashboard .db-ring { width: clamp(18px, 1.35vw, 26px); height: clamp(18px, 1.35vw, 26px); }
   .app-dashboard .db-seg button { font-size: clamp(14px, 0.95vw, 18px); min-height: clamp(32px, 2.3vw, 42px); padding: 0 clamp(12px, 1vw, 20px); }

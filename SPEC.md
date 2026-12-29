@@ -559,13 +559,16 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
 - Tile: id `dashboard`, label "Dashboard", colour #334155, glyph = three panels. First in the grid.
 - No tables. `GET /api/dashboard?days=14&today=YYYY-MM-DD` gathers everything from the other apps
   (Food's day route, the workout table, Instagram (Meta) or else the reels tracker, Meditation + the
-  "Meditate" habit, Finances and its linked goal over loopback). Shapes are in the header of `server/apps/dashboard.js`. A part
+  "Meditate" habit). Shapes are in the header of `server/apps/dashboard.js`. A part
   whose app is missing or down is `{ unavailable: true }` and the rest still answers.
-- Finances lock: the route passes the caller's `X-Finances-Unlock` token on, so net worth shows on a
-  phone only while Finances is unlocked there (else `{ locked: true }` and the card says so). The PC's
-  own screen is the one exception and is never asked for the PIN: a request counts as that only when
-  it comes from loopback, with `Sec-Fetch-Site: same-origin` and this server's own Host. The public
-  gateway forwards a fixed header list without Sec-Fetch-Site, and other devices are not loopback.
+- The general dashboard response always returns `networth: {hidden: true}` and `hide_money: true`.
+  Even the wall display needs a separate four-digit PIN to request a chart snapshot. Finances
+  handles `POST /api/dashboard/networth/unlock` with a JSON body `{pin}` and returns `{networth}`
+  containing the amount, timestamp, daily points and linked goal, or `{empty: true}` inside
+  `networth`. No unlock token is issued. The connector cannot call this route.
+  Five failed attempts pause access for five minutes. Missing or invalid configuration keeps the chart locked.
+  On the PC, pipe the PIN over private stdin to `node deploy/set-dashboard-pin.mjs` to set or change it.
+  Only a salted scrypt hash and salt are stored in `DATA/dashboard/networth-pin.json` (mode 600).
 - UI (`web/apps/dashboard/`, full-bleed): the four pillars in large bold type (the same four as the
   Graph's Core 4 view); Today = calories and protein as meters against the Food goals, then "To hit it": the one
   or two foods he logs most that would close both gaps and where the day would end (or "Done for the day"); Body = weight
@@ -587,10 +590,9 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
 - On the monitor the four cards share one row (Today | Body | Net worth | Instagram). Body and Net worth
   follow the same range, so only Body shows the range buttons there (Net worth shows them when there is
   no scale). The Instagram card drops its oldest posts whole when they do not fit.
-- Money is hidden by default: while the setting `dashboard.hide_money` is not false, the route sends
-  no net-worth data at all and the card shows the same fixed placeholders and an empty chart box,
-  so nothing (length, sign, shape) can be inferred. The card's Show / Hide button flips the
-  setting (so does `PATCH /api/settings`), and it stays that way until flipped back.
+- Net worth starts hidden on each screen. Show asks for a masked PIN. The snapshot stays in memory
+  on that screen only, for at most five minutes. Hide, leaving the dashboard or putting the app in
+  the background clears it. The previous `dashboard.hide_money` setting has no effect.
 - Goal and plan lines are red and dotted on every chart, and are drawn in every range (the net-worth
   scale always reaches up to its goal line).
 - Chart ranges: Goal (everything there is, out to the goal date), 1 year, 1 month. On an untouched

@@ -15,14 +15,14 @@
 //                ("Adding to the food log") and what it said; read from /api/voice every 2 s
 // Work uses its own /api/workstreams endpoints. The original metrics come from GET /api/dashboard (server/apps/dashboard.js). It refreshes every minute, and
 // within about 2 s of a change on the PC (food, workouts, meditation, body, goals, Instagram: /api/dashboard/stamp).
-// On a device where Finances is locked, the net-worth card says so instead of showing numbers.
+// Net worth is a separate PIN-protected snapshot. Normal dashboard refreshes never reveal it.
 import * as kit from '../../kit.js';
 import { drawWorth, dayNum, planAt, money, compact } from './chart.js';
 import { drawBody, dayFloat, planLine } from './body.js';
 import { workstreams } from './work.js';
 import { renderInstagram, fitInstagram, cellCount } from './insta.js';
 
-const { api, el, fmt, navbar, nav } = kit;
+const { api, el, fmt, navbar } = kit;
 
 const PILLARS = [
   'Physical and mental health',
@@ -41,7 +41,7 @@ const CYCLE_MS = 15_000;
 const WORK_MS = 20_000;
 const HOLD_AFTER_CLICK_MS = 120_000;   // a range picked by hand stays this long
 const HOLD_AFTER_HOVER_MS = 30_000;    // and reading a chart with the pointer pauses the walk
-const UNLOCK_KEY = 'finances.unlock';   // the token the Finances app keeps for this tab
+const WORTH_MS = 5 * 60_000;
 
 // Chart colour slots (web/apps/dashboard/styles.css: --s1 … --s8). A workout's colour follows
 // what kind it is, never its position in the list, so a kind keeps its colour from week to week.
@@ -103,8 +103,9 @@ export default {
       listen(card, 'pointermove', () => hold(HOLD_AFTER_HOVER_MS));
     }
     listen(window, 'jakesdata:online', load);
-    listen(window, 'jakesdata:foreground', load);
-    listen(document, 'visibilitychange', () => { if (!document.hidden) load(); });
+    listen(window, 'jakesdata:foreground', () => { lockWorth(); load(); });
+    listen(window, 'pagehide', lockWorth);
+    listen(document, 'visibilitychange', () => { if (document.hidden) lockWorth(); else load(); });
     if (typeof ResizeObserver === 'function') {
       s.observer = new ResizeObserver(() => { drawChart(); drawBodyCharts(); fitCells(); fitInstagram(els.insta); });
       s.observer.observe(els.worth);
@@ -116,6 +117,7 @@ export default {
 
   unmount() {
     if (!s) return;
+    lockWorth();
     for (const timer of s.timers) clearInterval(timer);
     for (const [target, type, fn] of s.listeners) target.removeEventListener(type, fn);
     if (s.observer) s.observer.disconnect();
@@ -145,9 +147,7 @@ async function load() {
   s.loading = true;
   const mine = s;
   try {
-    let token = '';
-    try { token = sessionStorage.getItem(UNLOCK_KEY) || ''; } catch { /* private mode */ }
-    const data = await api(`/api/dashboard?days=${DAYS}&today=${fmt.dayKey()}`, { headers: token ? { 'X-Finances-Unlock': token } : {}, timeout: 20_000 });
+    const data = await api(`/api/dashboard?days=${DAYS}&today=${fmt.dayKey()}`, { timeout: 20_000 });
     if (s !== mine) return;
     // The clock aside, nothing moves between most refreshes: redraw only when a number did.
     const { generated_at: _ignored, ...rest } = data;
@@ -233,6 +233,7 @@ function renderVoice(voice) {
 // A phone stays on the chosen page, so a change never takes it away mid-scroll.
 function page(work, byHand = false) {
   const { els } = s;
+  if (work) lockWorth();
   s.showWork = work;
   s.automatic = !byHand;
   els.work.hidden = !work;
@@ -265,14 +266,14 @@ const RING_R = 7;
 const RING_LENGTH = 2 * Math.PI * RING_R;
 
 function cycle() {
-  if (!s || s.work.busy() || (s.showWork && !s.monitor.matches)) return;
+  if (!s || s.pinPrompt || s.work.busy() || (s.showWork && !s.monitor.matches)) return;
   const now = Date.now();
   if (now >= s.nextAt && !document.hidden) {
     const at = RANGES.findIndex(([id]) => id === s.range);
     if (s.showWork) {
       page(false);
       setRange(RANGES[0][0]);
-    } else if (at === RANGES.length - 1 && s.monitor.matches && !s.els.voice.querySelector('.db-voice-state.live')) {
+    } else if (at === RANGES.length - 1 && s.monitor.matches && !s.worth && !s.els.voice.querySelector('.db-voice-state.live')) {
       page(true);
     } else setRange(RANGES[(at + 1) % RANGES.length][0]);
     s.cycleStart = now;
@@ -301,7 +302,7 @@ function drawRings() {
   if (s.monitor.matches) {
     // The chart rings count down one range. The switch counts down the whole page.
     const remaining = s.showWork ? 0 : RANGES.length - 1 - RANGES.findIndex(([id]) => id === s.range);
-    const paused = !s.showWork && s.els.voice.querySelector('.db-voice-state.live');
+    const paused = !s.showWork && (s.pinPrompt || s.worth || s.els.voice.querySelector('.db-voice-state.live'));
     const text = paused ? 'paused' : `in ${left + remaining * CYCLE_MS / 1000}s`;
     if (s.els.countdown.textContent !== text) s.els.countdown.textContent = text;
   }
@@ -467,34 +468,22 @@ function drawBodyCharts() {
 // ---------------------------------------------------------------- net worth
 
 function renderWorth() {
-  const worth = s.data.networth;
+  if (s.pinPrompt) return;  // preserve focus and typing through background refreshes
+  const worth = s.worth;
   const box = s.els.worth;
   s.els.chart = null;
-  if (!worth || worth.unavailable) return box.replaceChildren(label('Net worth'), note('Finances is not available right now.'));
-  if (worth.empty) return box.replaceChildren(label('Net worth'), note('No accounts are connected in Finances yet.'));
-  if (worth.hidden) {
-    // Hidden: the numbers never reached this page. Every placeholder is the same fixed shape, so
-    // nothing about their size, sign or direction can be read off the screen.
-    box.classList.remove('db-money-hidden');
-    const dots = (name) => stat(name, '••••••');
+  if (!worth) {
     return box.replaceChildren(
-      el('div', { class: 'db-head' }, el('div', { class: 'db-head-left' }, label('Net worth'), revealButton(true))),
-      el('div', { class: 'db-figures' },
-        el('div', { class: 'db-hero' }, el('div', { class: 'db-hero-num db-masked', text: '••••••' })),
-        el('div', { class: 'db-stats db-masked' }, dots('Goal'), dots('Against the plan'), dots('Needed from here'), dots('Time left'))),
-      el('div', { class: 'db-chart db-chart-hidden' }, note('Hidden')));
-  }
-  if (worth.locked) {
-    return box.replaceChildren(label('Net worth'),
+      label('Net worth'),
       el('div', { class: 'db-locked' },
-        note('Finances is locked on this device.'),
-        el('button', { class: 'button', type: 'button', text: 'Open Finances', 'on:click': () => nav.go('#/finances') })));
+        el('div', { class: 'db-masked', 'aria-hidden': 'true', text: '••••••' }),
+        el('button', { class: 'db-reveal', type: 'button', text: 'Show net worth', 'on:click': promptWorth }),
+        note('PIN required')));
   }
 
   const goal = worth.goal;
   const views = rangeButtons();
-  box.classList.remove('db-money-hidden');
-  const reveal = revealButton(false);
+  const reveal = el('button', { type: 'button', class: 'db-reveal', text: 'Hide', 'aria-label': 'Hide net worth', 'on:click': lockWorth });
 
   const stats = [];
   if (goal) {
@@ -520,25 +509,90 @@ function renderWorth() {
   drawChart();
 }
 
-// Show / Hide: flips the saved setting, then fetches again (hidden numbers are never on the page).
-function revealButton(hidden) {
-  return el('button', {
-    type: 'button', class: 'db-reveal', text: hidden ? 'Show' : 'Hide', 'aria-pressed': String(!hidden),
-    'on:click': async () => {
-      try {
-        await api('/api/settings', { method: 'PATCH', body: { 'dashboard.hide_money': !hidden } });
-        s.seen = '';
-        load();
-      } catch { /* the next refresh shows the real state */ }
+// The PIN and the response stay out of storage, settings and the normal dashboard payload.
+function lockWorth() {
+  if (!s || (!s.pinPrompt && !s.worth)) return;
+  clearTimeout(s.worthTimer);
+  s.pinPrompt?.abort();
+  s.pinPrompt = null;
+  s.worth = null;
+  renderWorth();
+}
+
+function promptWorth() {
+  const prompt = s.pinPrompt = new AbortController();
+  const key = kit.holdReload('dashboard.pin');
+  const field = el('input', {
+    type: 'password', class: 'input', inputmode: 'numeric', autocomplete: 'off', maxlength: 4,
+    'aria-label': 'Net worth PIN', 'aria-describedby': 'db-pin-message', enterkeyhint: 'go',
+    'on:input': () => {
+      field.value = field.value.replace(/\D/g, '');
+      message.textContent = 'Unlocks for five minutes.';
+      armTimeout();
     },
   });
+  const message = el('p', { id: 'db-pin-message', class: 'db-note', role: 'status', text: 'Unlocks for five minutes.' });
+  const submit = el('button', { type: 'submit', class: 'db-reveal', text: 'Unlock' });
+  const cancel = el('button', { type: 'button', class: 'db-reveal', text: 'Cancel', 'on:click': lockWorth });
+  prompt.signal.addEventListener('abort', () => { field.value = ''; kit.releaseReload(key); });
+  function armTimeout() {
+    clearTimeout(s.worthTimer);
+    s.worthTimer = setTimeout(lockWorth, 120_000);
+  }
+  async function unlock(event) {
+    event.preventDefault();
+    if (submit.disabled || prompt.signal.aborted) return;
+    if (!/^\d{4}$/.test(field.value)) {
+      message.textContent = 'Enter all four digits.';
+      return field.focus();
+    }
+    submit.disabled = field.disabled = true;
+    message.textContent = 'Checking PIN…';
+    try {
+      const request = api('/api/dashboard/networth/unlock', {
+        method: 'POST', body: { pin: field.value }, signal: prompt.signal, timeout: 20_000,
+      });
+      field.value = '';
+      const { networth } = await request;
+      if (prompt.signal.aborted || document.hidden) return;
+      if (!Number.isFinite(networth?.net_worth) || !Array.isArray(networth.points)) {
+        message.textContent = networth?.empty ? 'No accounts connected yet.' : 'Net worth is unavailable.';
+      } else {
+        clearTimeout(s.worthTimer);
+        prompt.abort();
+        s.pinPrompt = null;
+        s.worth = networth;
+        s.worthTimer = setTimeout(lockWorth, WORTH_MS);
+        hold(CYCLE_MS);
+        renderWorth();
+        return;
+      }
+    } catch (err) {
+      if (prompt.signal.aborted) return;
+      message.textContent = err.status ? err.message : 'Couldn’t reach the PC. Try again.';
+    }
+    submit.disabled = field.disabled = false;
+    field.focus();
+  }
+  s.els.worth.replaceChildren(
+    el('div', { class: 'db-head' }, label('Net worth'), cancel),
+    el('form', { class: 'db-locked', autocomplete: 'off', 'on:submit': unlock, 'on:keydown': (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        lockWorth();
+      }
+    } },
+      el('label', { class: 'db-pin' }, 'Enter PIN', field), submit, message));
+  armTimeout();
+  drawRings();
+  field.focus();
 }
 
 const stat = (name, value) => el('div', { class: 'db-stat' }, el('div', { class: 'db-stat-name', text: name }), el('div', { class: 'db-stat-value', text: value }));
 
 function drawChart() {
   if (!s || !s.els.chart || !s.data) return;
-  const worth = s.data.networth;
+  const worth = s.worth;
   drawWorth(s.els.chart, { points: worth.points, goal: worth.goal, today: s.data.today, view: s.range });
 }
 
