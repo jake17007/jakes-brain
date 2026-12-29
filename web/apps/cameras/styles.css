@@ -1,0 +1,57 @@
+.app-cameras { --seen:#08724c; --warn:#a34a00; --dim:#62626d; }
+@media (prefers-color-scheme:dark) {
+  .app-cameras { --seen:#64dda1; --warn:#ffb662; --dim:#b0b0bb; }
+  .app-cameras .camera-picker > button[aria-pressed="true"] { background:#515157; color:#fff; }
+}
+.app-cameras .camera-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 4px 0 16px;
+}
+.app-cameras .camera-picker > button { min-height: 40px; font-size: 15px; cursor: pointer; }
+.app-cameras .camera-picker > button::before { inset: -2px 0; }
+.app-cameras .camera-picker > button:focus-visible { outline: 2px solid var(--accent); }
+.app-cameras .camera-strip, .app-cameras .times, .app-cameras .shelf-items li,
+.app-cameras .open-list, .app-cameras .power, .app-cameras .camera-state {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+}
+.app-cameras .camera-strip { flex-wrap:wrap; font-size:15px; font-weight:550; min-height:26px; margin:3px 0 13px; }
+.app-cameras .camera-state::before { content:""; flex:none; width:8px; height:8px; background:var(--seen); border-radius:50%; }
+.app-cameras .camera-state.muted::before { background:var(--grey); }
+.app-cameras .power { font-variant-numeric:tabular-nums; }
+.app-cameras .cell { position:relative; display:block; border-radius:4px; border:1.5px solid currentColor; width:24px; height:13px; padding:1.5px; }
+.app-cameras .cell::after { position:absolute; content:""; width:2px; height:5px; border-radius:0 1px 1px 0; right:-4px; top:50%; transform:translateY(-50%); background:currentColor; }
+.app-cameras .level { height:100%; display:block; background:currentColor; border-radius:1px; }
+.app-cameras .muted { color:var(--dim); }
+.app-cameras .low, .app-cameras .problem { color:var(--warn); }
+.app-cameras .problem { margin:0 0 12px; font-size:15px; }
+.app-cameras .photo { display:block; width:100%; margin:0; cursor:zoom-in; line-height:0; }
+.app-cameras .photo img { display:block; width:100%; height:auto; max-height:52vh; max-height:52dvh; object-fit:contain; }
+.app-cameras .placeholder { display:flex; flex-direction:column; gap:12px; align-items:center; justify-content:center; min-height:140px; aspect-ratio:4 / 3; background:var(--card); color:var(--dim); font-size:15px; }
+.app-cameras .placeholder span { max-width:28ch; text-align:center; line-height:1.45; }
+.app-cameras .results[hidden] + .open-list { margin-top:18px; }
+.app-cameras .times, .app-cameras .hint { color:var(--dim); font-size:13px; line-height:1.4; }
+.app-cameras .times { margin-top:9px; flex-wrap:wrap; gap:4px; font-variant-numeric:tabular-nums; }
+.app-cameras .results h2 { font-size:21px; letter-spacing:-.5px; margin:24px 0 10px; }
+.app-cameras .shelf-items { padding-right:6px; }
+.app-cameras .shelf-items li { list-style:none; min-height:55px; padding-block:5px; }
+.app-cameras .shelf-items li + li { border-top:1px solid var(--hair); }
+.app-cameras .name { flex:1; min-width:0; overflow-wrap:anywhere; }
+.app-cameras .result { color:var(--dim); font-size:14px; font-weight:500; }
+.app-cameras .result.present { color:var(--seen); }
+.app-cameras .result.missing { color:var(--warn); }
+.app-cameras .add { flex:0 0 44px; height:44px; display:grid; place-items:center; color:var(--accent); }
+.app-cameras .add svg { background:var(--fill); border-radius:50%; box-sizing:content-box; padding:4px; }
+.app-cameras .add:disabled { opacity:.45; }
+.app-cameras .listed { font-size:13px; color:var(--dim); padding-right:7px; }
+.app-cameras .hint { margin:10px 2px 18px; }
+.app-cameras .open-list { min-height:50px; width:100%; padding:8px 14px; border-radius:12px; background:var(--card); color:var(--accent); font-weight:500; }
+.app-cameras .open-list:active, .app-cameras .add:active { opacity:.55; }
+.app-cameras .viewer { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:none; background:#000; color:white; }
+.app-cameras .viewer[open] { display:grid; grid-template-rows:auto minmax(0,1fr); padding:var(--sat) var(--sar) var(--sab) var(--sal); }
+.app-cameras .viewer button { justify-self:end; padding:0 18px; min-height:48px; font-weight:600; }
+.app-cameras .viewer img { height:100%; width:100%; object-fit:contain; min-height:0; min-width:0; }
+@media(max-width:360px) {
+  .app-cameras .shelf-items li { gap:5px; }
+  .app-cameras .times { font-size:12px; }
+}

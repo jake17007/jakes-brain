@@ -11,8 +11,7 @@
     "calendar",
     "tasks",
     "grocery",
-    "fridge",
-    "cupboard",
+    "cameras",
     "reminders",
     "workout",
     "food",
@@ -96,13 +95,9 @@
       "color": "#c2410c",
       "badge": "/api/reminders/badge"
     },
-    "fridge": {
-      "label": "Fridge",
+    "cameras": {
+      "label": "Cameras",
       "color": "#087F83"
-    },
-    "cupboard": {
-      "label": "Cupboard",
-      "color": "#B5642E"
     },
     "grocery": {
       "label": "Groceries",

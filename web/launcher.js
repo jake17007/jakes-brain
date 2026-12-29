@@ -375,6 +375,12 @@ async function doRoute() {
   trackHistory();
   const { id, sub } = parseHash(location.hash);
 
+  // Keep bookmarks from before the two shelf views shared one tile.
+  if (id === 'fridge' || id === 'cupboard') {
+    nav.replace('#/cameras/' + id);
+    return;
+  }
+
   if (!id) {
     openSeq += 1; // cancels an open that is still loading its module
     if (current) {
