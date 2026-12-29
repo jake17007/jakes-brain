@@ -12,6 +12,7 @@
     "tasks",
     "grocery",
     "fridge",
+    "cupboard",
     "reminders",
     "workout",
     "food",
@@ -98,6 +99,10 @@
     "fridge": {
       "label": "Fridge",
       "color": "#087F83"
+    },
+    "cupboard": {
+      "label": "Cupboard",
+      "color": "#B5642E"
     },
     "grocery": {
       "label": "Groceries",

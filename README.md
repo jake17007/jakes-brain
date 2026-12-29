@@ -21,7 +21,7 @@ The first screen is a home screen: a grid of tiles plus a dock. Each tile is one
 | Notes | title + body notes with autosave, search, pin, `#tags` and `[[links]]` |
 | Tasks | checklist (open / done), badge on the tile |
 | Groceries | shopping list grouped by aisle, check items into the cart, "Buy again" chips, badge on the tile |
-| Fridge | The latest Shelf Check photo, camera battery and grocery detections. Tap to add an item to Groceries. |
+| Fridge and Cupboard | Each tile shows its own Shelf Check photo, camera battery and grocery detections. Tap to add an item to Groceries. |
 | Workout | Daily training program with ordered exercises, prescriptions, assessments and progress; live workout logging with the time pinned on top, weight suggestions, per-exercise history, form-video links, hold timers, rest timers that ding and stay on the lock screen, personal records |
 | Food | calorie + macro log: today against goals, entries by meal, 30-day history, one-tap usuals. Claude logs to it through the connector |
 | Calendar | month grid, day agenda, events |

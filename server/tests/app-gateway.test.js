@@ -87,7 +87,9 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     const signIn = await call('/app-login');
     assert.equal(signIn.status, 200);
     assert.equal(signIn.headers['referrer-policy'], 'same-origin');
-    for (const target of ['/api/test', '/api/settings', '/api/fridge', '/api/fridge/photo?v=1', '/kit.js', '/apps/workout/index.js', '/media/test.mp4', '/cache/test.jpg']) {
+    for (const target of ['/api/test', '/api/settings', '/api/fridge', '/api/fridge/photo?v=1',
+      '/api/cupboard', '/api/cupboard/photo?v=1', '/apps/cupboard/index.js', '/shelf-camera.js',
+      '/kit.js', '/apps/workout/index.js', '/media/test.mp4', '/cache/test.jpg']) {
       const response = await call(target);
       assert.equal(response.status, 401, target);
       assert.equal(response.headers['x-jakesdata-sign-in'], '/app-login');

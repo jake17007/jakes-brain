@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRouter } from '../router.js';
 import fridge from '../apps/fridge.js';
+import cupboard from '../apps/cupboard.js';
+import { guessAisle } from '../apps/grocery.js';
 
 const seen = 1700000000.25;
 const zone = { seen, source: 'Camera', digest: 'private' };
@@ -13,6 +15,7 @@ const jpeg = (body = bytes) => new Response(body, { headers: { 'Content-Type': '
 function fixture(t, ...queue) {
   const router = createRouter();
   fridge.register(router);
+  cupboard.register(router);
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     requests.push({ url, ...options });
@@ -20,8 +23,8 @@ function fixture(t, ...queue) {
     if (next instanceof Error) throw next;
     return next instanceof Response ? next : Response.json(next);
   });
-  async function call(path = '', address = '127.0.0.1', method = 'GET', headers = {}) {
-    const req = { method, url: '/api/fridge' + path, socket: { remoteAddress: address },
+  async function request(camera, path = '', address = '127.0.0.1', method = 'GET', headers = {}) {
+    const req = { method, url: '/api/' + camera + path, socket: { remoteAddress: address },
       headers: { host: 'localhost:4800', ...headers } };
     const res = {
       writeHead(status, headers) { Object.assign(this, { status, headers, headersSent: true }); },
@@ -30,7 +33,7 @@ function fixture(t, ...queue) {
     assert.equal(await router.handle(req, res, new URL(req.url, 'http://localhost')), true);
     return res;
   }
-  return { call, requests };
+  return { call: request.bind(null, 'fridge'), callCupboard: request.bind(null, 'cupboard'), requests };
 }
 
 test('returns only the app fields, with null status before the first reading', async t => {
@@ -50,13 +53,16 @@ test('returns only the app fields, with null status before the first reading', a
 });
 
 test('raw LAN, forged forwarding headers, external hosts and writes never reach the camera', async t => {
-  const { call, requests } = fixture(t);
-  for (const path of ['', photo]) {
-    assert.equal((await call(path, '192.0.2.23', 'GET', { 'x-forwarded-for': '127.0.0.1' })).status, 403);
-    assert.equal((await call(path, '127.0.0.1', 'GET', { host: 'external.invalid' })).status, 403);
-    assert.equal((await call(path, '127.0.0.1', 'POST')).status, 405);
+  const { call, callCupboard, requests } = fixture(t);
+  for (const camera of [call, callCupboard]) {
+    for (const path of ['', photo]) {
+      assert.equal((await camera(path, '192.0.2.23', 'GET', { 'x-forwarded-for': '127.0.0.1' })).status, 403);
+      assert.equal((await camera(path, '127.0.0.1', 'GET', { host: 'external.invalid' })).status, 403);
+      assert.equal((await camera(path, '127.0.0.1', 'GET', { 'sec-fetch-site': 'cross-site' })).status, 403);
+      assert.equal((await camera(path, '127.0.0.1', 'POST')).status, 405);
+    }
+    for (const suffix of ['', '?v=abc', '?v=1&v=2']) assert.equal((await camera('/photo' + suffix)).status, 400);
   }
-  for (const suffix of ['', '?v=abc', '?v=1&v=2']) assert.equal((await call('/photo' + suffix)).status, 400);
   assert.equal(requests.length, 0);
 });
 
@@ -94,4 +100,27 @@ test('timeouts, invalid state, oversized responses and malformed images fail pri
     assert.equal(result.status, 503);
     assert.doesNotMatch(result.body.error, /private|127\.0\.0\.1/);
   }
+});
+
+test('Cupboard uses its own receiver for the battery, items and photo and fails closed on the wrong zone', async t => {
+  const item = { name: 'Peanut butter', state: 'present', source: 'camera', seen };
+  const state = { zones: { cupboard: zone }, battery: { seen, present: true, percent: 62 },
+    vision: { enabled: true, seen, status: 'ready', items: [item] } };
+  const { call, callCupboard, requests } = fixture(t, state, state, jpeg(), state, payload, state);
+  const response = await callCupboard('?zone=fridge&port=8774');
+  assert.equal(response.status, 200);
+  assert.equal(response.body.battery.percent, 62);
+  assert.deepEqual(response.body.vision.items, [item]);
+  assert.deepEqual((await callCupboard(photo)).body, bytes);
+  assert.equal((await callCupboard()).status, 503);
+  assert.equal((await call()).status, 503);
+  assert.deepEqual(requests.map(r => r.url), [
+    ...['/state', '/state', '/image/cupboard/current', '/state', '/state'].map(path => 'http://127.0.0.1:8776' + path),
+    'http://127.0.0.1:8774/state',
+  ]);
+});
+
+test('new peanut butter entries go in Pantry and regular butter remains dairy', () => {
+  assert.equal(guessAisle('Peanut butter'), 'Pantry');
+  assert.equal(guessAisle('Unsalted butter'), 'Dairy & Eggs');
 });

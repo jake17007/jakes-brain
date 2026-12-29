@@ -25,13 +25,14 @@ const INVISIBLE = /[​‌‍⁠﻿]/g;
 const GUESSES = [
   ['Frozen', ['frozen', 'ice cream', 'popsicle', 'pizza rolls', 'waffles']],
   ['Drinks', ['water', 'sparkling', 'soda', 'juice', 'coffee', 'tea', 'beer', 'wine', 'kombucha', 'seltzer', 'gatorade', 'lacroix', 'celsius', 'energy drink']],
+  ['Pantry', ['peanut butter']],
   ['Dairy & Eggs', ['milk', 'egg', 'cheese', 'yogurt', 'yoghurt', 'butter', 'cream', 'cottage', 'kefir', 'half and half']],
   ['Meat & Seafood', ['chicken', 'beef', 'steak', 'pork', 'bacon', 'sausage', 'turkey', 'ham', 'salmon', 'tuna steak', 'shrimp', 'fish', 'ground', 'lamb']],
   ['Bakery', ['bread', 'bagel', 'bun', 'roll', 'tortilla', 'croissant', 'muffin', 'pita', 'sourdough']],
   ['Produce', ['apple', 'banana', 'berr', 'grape', 'lemon', 'lime', 'orange', 'avocado', 'tomato', 'potato', 'onion', 'garlic', 'lettuce', 'spinach', 'kale', 'carrot', 'celery', 'pepper', 'cucumber', 'broccoli', 'zucchini', 'mushroom', 'fruit', 'salad', 'herb', 'cilantro', 'basil', 'ginger', 'peach', 'pear', 'melon', 'mango', 'pineapple', 'corn', 'greens']],
   ['Household', ['paper towel', 'toilet paper', 'soap', 'detergent', 'trash bag', 'foil', 'wrap', 'sponge', 'shampoo', 'toothpaste', 'deodorant', 'tissue', 'napkin', 'cleaner', 'battery', 'batteries']],
   ['Snacks', ['chip', 'cracker', 'cookie', 'popcorn', 'pretzel', 'candy', 'chocolate', 'bar', 'nuts', 'almond', 'jerky', 'trail mix']],
-  ['Pantry', ['rice', 'pasta', 'flour', 'sugar', 'oil', 'vinegar', 'sauce', 'salt', 'spice', 'cereal', 'oat', 'bean', 'can', 'soup', 'peanut butter', 'jam', 'honey', 'syrup', 'broth', 'tuna', 'ketchup', 'mustard', 'mayo', 'protein powder']],
+  ['Pantry', ['rice', 'pasta', 'flour', 'sugar', 'oil', 'vinegar', 'sauce', 'salt', 'spice', 'cereal', 'oat', 'bean', 'can', 'soup', 'jam', 'honey', 'syrup', 'broth', 'tuna', 'ketchup', 'mustard', 'mayo', 'protein powder']],
 ];
 
 export function guessAisle(name) {
