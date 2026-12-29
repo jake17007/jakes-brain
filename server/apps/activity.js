@@ -1,13 +1,16 @@
 // Private Activity timeline. Access is limited to the local desktop and signed-in app.
 // GET /api/activity[?before=<Unix seconds>] -> { enabled, interval, lastContact,
-//   nextCheck, battery, entries: [{ seen, presence, activity, description, status }], more }
+//   nextCheck, battery, archive?, burstQueued?, burstUntil?, entries: [{ seen, presence, activity, description, status }], more }
+// archive reports the last save attempt on the Linux PC. Only allowlisted status codes leave it.
 // POST /api/activity/enabled { enabled: boolean } -> { enabled }
+// POST /api/activity/burst { enabled: boolean } -> { enabled } for 30-second checks for ten minutes.
 // Times are Unix seconds. The receiver handles inference. No image or model routes.
 import { HttpError, readJsonBody } from '../http.js';
 
 const unavailable = () => new HttpError(503, 'Activity is temporarily unavailable.');
 const presenceTypes = new Set(['person', 'empty', 'unclear', 'multiple', 'unknown']);
 const statuses = new Set(['ready', 'analyzing', 'error']);
+const archiveStatuses = new Set(['saved', 'low_space', 'full', 'error', 'pending', 'off']);
 const timestamp = n => Number.isFinite(n) && n >= 0 && n < 1e12;
 
 function requireLocal(req) {
@@ -63,6 +66,24 @@ function projectEntry(e) {
   return { seen: e.seen, presence: e.presence, activity: e.activity, description: e.description, status: e.status };
 }
 
+function control(path) {
+  return async (req, res, { url }) => {
+    requireLocal(req);
+    if (url.searchParams.size) throw new HttpError(400, 'Unexpected query parameters.');
+    if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+      throw new HttpError(415, 'Send JSON.');
+    }
+    const body = await readJsonBody(req, { limit: 1024 });
+    if (Object.keys(body).length !== 1 || typeof body.enabled !== 'boolean') {
+      throw new HttpError(400, 'Send enabled as true or false.');
+    }
+    const result = await receiver(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: body.enabled }) });
+    if (result?.enabled !== body.enabled) throw unavailable();
+    return { enabled: result.enabled };
+  };
+}
+
 export default {
   id: 'activity',
   migrations: [],
@@ -75,27 +96,18 @@ export default {
         throw new HttpError(400, 'Supply one positive timestamp for before.');
       }
       const data = await receiver(before ? `/state?before=${before}` : '/state');
-      if (typeof data?.enabled !== 'boolean' || data.interval !== 300 || !timestamp(data.lastContact)
+      if (typeof data?.enabled !== 'boolean' || ![30, 300].includes(data.interval) || !timestamp(data.lastContact)
           || !timestamp(data.nextCheck) || typeof data.more !== 'boolean'
           || !Array.isArray(data.entries) || data.entries.length > 100) throw unavailable();
+      const hasBurst = data.burstUntil !== undefined || data.burstQueued !== undefined;
+      if (hasBurst && (!timestamp(data.burstUntil) || typeof data.burstQueued !== 'boolean')) throw unavailable();
       return { enabled: data.enabled, interval: data.interval, lastContact: data.lastContact,
         nextCheck: data.nextCheck, battery: projectBattery(data.battery),
+        archive: archiveStatuses.has(data.archive) ? data.archive : undefined,
+        burstUntil: data.burstUntil, burstQueued: data.burstQueued,
         entries: data.entries.map(projectEntry), more: data.more };
     });
-    r.post('/api/activity/enabled', async (req, res, { url }) => {
-      requireLocal(req);
-      if (url.searchParams.size) throw new HttpError(400, 'Unexpected query parameters.');
-      if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-        throw new HttpError(415, 'Send JSON.');
-      }
-      const body = await readJsonBody(req, { limit: 1024 });
-      if (Object.keys(body).length !== 1 || typeof body.enabled !== 'boolean') {
-        throw new HttpError(400, 'Send enabled as true or false.');
-      }
-      const result = await receiver('/enabled', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: body.enabled }) });
-      if (result?.enabled !== body.enabled) throw unavailable();
-      return { enabled: result.enabled };
-    });
+    r.post('/api/activity/enabled', control('/enabled'));
+    r.post('/api/activity/burst', control('/burst'));
   },
 };

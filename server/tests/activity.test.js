@@ -54,6 +54,44 @@ test('Activity projects each record, strips private fields and pages by exact ti
   assert.ok(requests.every(r => r.signal instanceof AbortSignal && r.redirect === 'error' && r.cache === 'no-store'));
 });
 
+test('Activity exposes only known archive statuses and works with older receivers', async t => {
+  const expected = ['saved', 'low_space', 'full', 'error', 'pending', 'off'];
+  const unsupported = [undefined, null, 'private path', { file: 'private' }, ['saved']];
+  const { call } = fixture(t, ...[...expected, ...unsupported].map(archive => ({
+    ...state, archive, directory: 'private', photos: ['private'],
+  })));
+  for (const archive of expected) assert.deepEqual((await call()).body, { ...state, archive });
+  for (let i = 0; i < unsupported.length; i++) assert.deepEqual((await call()).body, state);
+});
+
+test('Temporary 30-second checks show queued, running, and ended states', async t => {
+  const queued = { ...state, burstQueued: true, burstUntil: 0, archive: 'saved' };
+  const active = { ...queued, interval: 30, burstQueued: false, burstUntil: seen + 600 };
+  const ended = { ...queued, burstQueued: false };
+  const { call } = fixture(t, queued, active, ended, { ...queued, burstUntil: 'private' },
+    { ...queued, burstQueued: 1 }, { ...active, interval: 60 });
+  for (const expected of [queued, active, ended]) assert.deepEqual((await call()).body, expected);
+  for (let i = 0; i < 3; i++) assert.equal((await call()).status, 503);
+});
+
+test('Temporary checks accept only explicit boolean controls from the local app', async t => {
+  const { call, requests } = fixture(t, { enabled: true, private: 'redacted' }, { enabled: false }, { enabled: true });
+  const start = { ...pause, body: '{"enabled":true}' };
+  for (const body of ['null', '{"enabled":1}', '{"enabled":true,"interval":1}']) {
+    assert.equal((await call('/burst', { ...start, body })).status, 400);
+  }
+  assert.equal((await call('/burst?enabled=true', start)).status, 400);
+  assert.equal((await call('/burst', { ...start, headers: { ...json, origin: 'https://example.invalid' } })).status, 403);
+  assert.equal((await call('/burst', { ...start, address: '192.0.2.1' })).status, 403);
+  assert.equal((await call('/burst', { ...start, headers: { ...json, 'x-jakesdata-connector': '1' } })).status, 403);
+  assert.equal(requests.length, 0);
+  assert.deepEqual((await call('/burst', start)).body, { enabled: true });
+  assert.deepEqual((await call('/burst', pause)).body, { enabled: false });
+  assert.equal((await call('/burst', pause)).status, 503);
+  assert.ok(requests.every(r => r.url === 'http://127.0.0.1:8778/burst' && r.method === 'POST'));
+  assert.deepEqual(requests.map(r => r.body), [start.body, pause.body, pause.body]);
+});
+
 test('only the enabled boolean reaches the control endpoint or returns to the app', async t => {
   const { call, requests } = fixture(t, { enabled: false, auth: 'private' }, { enabled: true }, { enabled: false });
   assert.deepEqual((await call('/enabled', pause)).body, { enabled: false });

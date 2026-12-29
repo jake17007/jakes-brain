@@ -2,9 +2,21 @@
 import { api, el, fmt, haptic, icon, navbar, navButton } from '../../kit.js';
 
 const endpoint = '/api/activity';
+const storageMessages = new Map([
+  ['saved', 'Last photo saved on your Linux PC.'],
+  ['low_space', 'Photo saving paused. Free up space on your Linux PC.'],
+  ['full', 'Photo saving paused. The photo archive is full.'],
+  ['error', 'Couldn’t save the last photo on your Linux PC.'],
+  ['pending', 'Waiting for the first photo to be saved on your Linux PC.'],
+  ['off', 'Photo saving is off.'],
+]);
 const today = seconds => new Date(seconds * 1000).toDateString() === new Date().toDateString();
-const stamp = seconds => today(seconds) ? fmt.time(seconds * 1000) : fmt.date(seconds * 1000, { time:true });
+const precise = new Intl.DateTimeFormat(undefined, { hour:'numeric', minute:'2-digit', second:'2-digit' });
+const clock = (seconds, detail) => detail ? precise.format(seconds * 1000) : fmt.time(seconds * 1000);
+const stamp = (seconds, detail) => today(seconds) ? clock(seconds, detail) : fmt.date(seconds * 1000, { time:true });
 const time = (seconds, text) => el('time', { datetime:new Date(seconds * 1000).toISOString(), text });
+const inBurst = data => data.interval === 30 || data.burstQueued === true;
+const minute = seconds => Math.floor(seconds / 60);
 
 function observation(entry) {
   if (entry.status === 'analyzing') return { title:'Analyzing…', tone:'pending' };
@@ -14,7 +26,7 @@ function observation(entry) {
   return { title:entry.activity || fallback[entry.presence] || 'Unclear', note:entry.description, tone };
 }
 
-function historyGroups(entries) {
+function historyGroups(entries, exactMinutes) {
   const groups = [];
   let previousDay, list;
   for (const entry of entries) {
@@ -26,8 +38,9 @@ function historyGroups(entries) {
       groups.push(el('section', {}, el('h2', { text }), list));
     }
     const { title, note, tone } = observation(entry);
-    list.append(el('li', { class:tone },
-      time(entry.seen, fmt.time(date)),
+    const exact = exactMinutes.has(minute(entry.seen));
+    list.append(el('li', { class:tone + (exact ? ' exact' : '') },
+      time(entry.seen, clock(entry.seen, exact)),
       el('div', {}, el('strong', { text:title }), note && note !== title && el('p', { text:note }))));
   }
   return groups;
@@ -48,26 +61,29 @@ export default {
     const latest = el('div', { class:'latest', role:'status', 'aria-atomic':'true' });
     const next = el('strong');
     const pace = el('span');
-    const toggle = el('button', { class:'toggle', type:'button', 'on:click':changeMode });
+    const toggle = el('button', { class:'toggle', type:'button', 'on:click':() => changeMode('enabled') });
     const schedule = el('div', { class:'schedule', hidden:true }, el('div', {}, next, pace), toggle);
+    const burstStatus = el('span');
+    const burstToggle = el('button', { type:'button', 'on:click':() => changeMode('burst') });
+    const burst = el('div', { class:'burst', hidden:true }, burstStatus, burstToggle);
     const history = el('div', { class:'history' });
+    const storage = el('p', { class:'privacy', role:'status', hidden:true });
     const older = el('button', { class:'button', type:'button', text:'Load older checks', hidden:true, 'on:click':() => load(true) });
     const pageError = el('p', { class:'warning', role:'alert', hidden:true });
     root.append(navbar({ title:'Activity', right:[refresh] }),
       el('main', { class:'app-content' },
         el('div', { class:'camera' }, icon('camera', { size:23 }), el('div', {}, state, contact), power),
-        warning, el('section', { class:'card overview', 'aria-label':'Room camera' }, latest, schedule),
-        el('p', { class:'privacy' }, 'Checks run on your PC. This journal keeps no photos.'),
-        history, pageError, older));
+        warning, el('section', { class:'card overview', 'aria-label':'Room camera' }, latest, schedule, burst),
+        storage, history, pageError, older));
 
     function render() {
       if (!data) return;
-      const { enabled, lastContact, nextCheck, interval, battery } = data;
+      const { enabled, lastContact, nextCheck, interval, battery, archive } = data;
       const now = Date.now() / 1000;
       const stale = !lastContact || now - lastContact > interval + 60;
       state.textContent = offline ? 'Connection lost' : !lastContact ? 'Room camera'
         : stale ? 'Camera offline' : 'Room camera';
-      contact.textContent = lastContact ? 'Last contact · ' + stamp(lastContact) : '';
+      contact.textContent = lastContact ? 'Last contact · ' + stamp(lastContact, interval === 30) : '';
       const known = battery?.present && Number.isFinite(battery.percent);
       const old = offline || !battery?.seen || now - battery.seen > interval + 60;
       const percent = known ? battery.percent + '%' : battery?.present === false ? 'No battery' : 'Battery —';
@@ -78,31 +94,46 @@ export default {
         el('span', { style:{ width:battery.percent + '%' } })));
       power.title = battery?.seen ? 'Battery · ' + stamp(battery.seen) : '';
 
+      const message = storageMessages.get(archive) || 'Photo storage status unavailable.';
+      if (storage.textContent !== message) storage.textContent = message;
+      storage.classList.toggle('warning', ['low_space', 'full', 'error'].includes(archive));
+      storage.hidden = offline;
+
       schedule.hidden = false;
       next.textContent = offline ? 'Schedule unavailable' : !enabled ? 'Checks paused'
-        : stale ? 'Waiting for camera' : nextCheck > now ? 'Next check · ' + stamp(nextCheck)
+        : stale ? 'Waiting for camera' : nextCheck > now ? 'Next check · ' + stamp(nextCheck, interval === 30)
         : nextCheck && now - nextCheck > 60 ? 'Check overdue' : 'Awaiting next check';
-      pace.textContent = 'Every ' + Math.round(interval / 60) + ' minutes';
-      toggle.disabled = saving || offline;
+      pace.textContent = interval === 30 ? 'Every 30 seconds' : 'Every 5 minutes';
+      toggle.disabled = burstToggle.disabled = !!saving || offline;
       toggle.replaceChildren(icon(enabled ? 'pause' : 'play', { size:17, strokeWidth:3 }),
-        saving ? 'Saving…' : enabled ? 'Pause' : 'Resume');
+        saving === 'enabled' ? 'Saving…' : enabled ? 'Pause' : 'Resume');
+      burst.hidden = !enabled || typeof data.burstQueued !== 'boolean';
+      burstStatus.textContent = data.burstQueued ? 'Starts at next check' : interval === 30
+        ? 'Until ' + stamp(data.burstUntil, true) : 'Faster checks';
+      burstToggle.textContent = saving === 'burst' ? 'Saving…' : inBurst(data) ? 'End 30s mode' : '30s for 10 min';
 
       // Avoid rebuilding the timeline and announcing the same observation on every poll.
       older.hidden = !more || !entries.length;
-      const change = JSON.stringify([new Date().toDateString(), enabled, entries]);
+      const change = JSON.stringify([new Date().toDateString(), enabled, interval, entries]);
       if (change === signature) return;
       signature = change;
       const [entry, ...earlier] = entries;
+      const exactMinutes = new Set();
+      for (let i = 1; i < entries.length; i++) {
+        const m = minute(entries[i].seen);
+        if (m === minute(entries[i-1].seen)) exactMinutes.add(m);
+      }
       if (entry) {
         const { title, note, tone } = observation(entry);
-        latest.replaceChildren(el('div', { class:'sample ' + tone }, 'Latest check · ', time(entry.seen, stamp(entry.seen))),
+        latest.replaceChildren(el('div', { class:'sample ' + tone }, 'Latest check · ',
+          time(entry.seen, stamp(entry.seen, exactMinutes.has(minute(entry.seen)) || interval === 30))),
           el('h2', { text:title }));
         if (note && note !== title) latest.append(el('p', { text:note }));
       } else {
         latest.replaceChildren(el('h2', { text:'No checks yet' }),
           el('p', { text:enabled ? 'The first observation will appear here.' : 'Resume to start checking the room.' }));
       }
-      history.replaceChildren(...historyGroups(earlier));
+      history.replaceChildren(...historyGroups(earlier, exactMinutes));
     }
 
     async function load(paging = false) {
@@ -142,8 +173,10 @@ export default {
           power.replaceChildren();
           power.removeAttribute('title');
           contact.textContent = '';
+          storage.textContent = '';
+          storage.hidden = true;
           state.textContent = 'Private activity';
-          schedule.hidden = pageError.hidden = older.hidden = true;
+          schedule.hidden = burst.hidden = pageError.hidden = older.hidden = true;
           warning.textContent = 'Open Activity in the signed-in app or on your home PC.';
           warning.hidden = false;
         } else if (paging) {
@@ -164,18 +197,19 @@ export default {
       }
     }
 
-    async function changeMode() {
+    async function changeMode(control) {
       if (saving || !data || offline) return;
-      const enabled = !data.enabled;
+      const temporary = control === 'burst';
+      if (temporary && (!data.enabled || typeof data.burstQueued !== 'boolean')) return;
+      const enabled = temporary ? !inBurst(data) : !data.enabled;
       ++revision; // A refresh that began before the change must not overwrite it.
       loading = false;
-      saving = refresh.disabled = older.disabled = true;
+      saving = control;
+      refresh.disabled = older.disabled = true;
       render();
       try {
-        const result = await api(endpoint + '/enabled', { method:'POST', body:{ enabled }, signal });
+        await api(endpoint + '/' + control, { method:'POST', body:{ enabled }, signal });
         if (signal.aborted) return;
-        data.enabled = result.enabled;
-        if (!data.enabled) data.nextCheck = 0;
         haptic('light');
       } catch {
         if (signal.aborted) return;
@@ -186,10 +220,10 @@ export default {
       } finally {
         if (!signal.aborted) {
           saving = refresh.disabled = older.disabled = false;
-          render();
           await load();
-          if (!signal.aborted && !offline && data && data.enabled !== enabled) {
-            warning.textContent = enabled ? 'Couldn’t resume checks. Try again.' : 'Couldn’t pause checks. Try again.';
+          if (!signal.aborted && !offline && data && (temporary ? inBurst(data) : data.enabled) !== enabled) {
+            warning.textContent = temporary ? 'Couldn’t change the check interval. Try again.'
+              : enabled ? 'Couldn’t resume checks. Try again.' : 'Couldn’t pause checks. Try again.';
             warning.hidden = false;
           }
         }

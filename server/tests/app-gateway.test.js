@@ -100,6 +100,8 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal(forwarded.length, 0);
     assert.equal((await call('/api/activity/enabled', { method: 'POST', headers: mutateHeaders,
       body: '{"enabled":false}' })).status, 401);
+    assert.equal((await call('/api/activity/burst', { method: 'POST', headers: mutateHeaders,
+      body: '{"enabled":true}' })).status, 401);
     assert.equal((await call('/api/health', { headers: { Host: 'evil.example' } })).status, 421);
   });
 
@@ -165,7 +167,8 @@ test('public app gateway protects app traffic while retaining the existing MCP c
   });
 
   await suite.test('signed-in Activity supports reads and controls without forwarding app credentials', async t => {
-    const fixture = { enabled: true, interval: 300, lastContact: 0, nextCheck: 0, battery: null, entries: [], more: false };
+    const fixture = { enabled: true, interval: 300, lastContact: 0, nextCheck: 0, battery: null,
+      burstQueued: true, burstUntil: 0, archive: 'saved', entries: [], more: false };
     const requests = [];
     t.mock.method(globalThis, 'fetch', async (url, options) => {
       requests.push({ url, ...options });
@@ -181,8 +184,11 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal(result.status, 200);
     assert.deepEqual(JSON.parse(result.text), { enabled: false });
     assert.equal((await call('/api/activity/enabled', { ...write, headers })).status, 403);
+    assert.equal((await call('/api/activity/burst', { ...write, headers })).status, 403);
+    assert.equal((await call('/api/activity/burst', write)).status, 200);
     assert.equal((await call('/api/%61ctivity', { headers: { ...headers, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
-    assert.deepEqual(requests.map(r => r.url), ['http://127.0.0.1:8778/state', 'http://127.0.0.1:8778/enabled']);
+    assert.deepEqual(requests.map(r => r.url), ['http://127.0.0.1:8778/state', 'http://127.0.0.1:8778/enabled',
+      'http://127.0.0.1:8778/burst']);
     assert.equal(requests[0].headers, undefined);
     assert.deepEqual(requests[1].headers, { 'Content-Type': 'application/json' });
   });
@@ -245,6 +251,8 @@ test('public app gateway protects app traffic while retaining the existing MCP c
       assert.equal((await tool('app_read', { path })).isError, true);
     }
     assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/enabled',
+      body: { enabled: true } })).isError, true);
+    assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/burst',
       body: { enabled: true } })).isError, true);
     assert.equal(fetch.mock.callCount(), 0);
   });
