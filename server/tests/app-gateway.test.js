@@ -10,6 +10,7 @@ import { createRouter } from '../router.js';
 import { readRawBody, sendJson } from '../http.js';
 import { createAuth, MIGRATIONS, APP_COOKIE } from '../apps/_connector_auth.js';
 import { parseGatewayUrl, requireLocalPairingRequest } from '../apps/_app_gateway.js';
+import activity from '../apps/activity.js';
 
 const PUBLIC_ORIGIN = 'https://brain.example';
 const PASSWORD = 'Test-only password 93725';
@@ -42,6 +43,7 @@ test('public app gateway protects app traffic while retaining the existing MCP c
   const adminAuth = createAuth({ ...store, dataDir, log, port: 4801 });
   await adminAuth.setPassword(PASSWORD);
   const router = createRouter({ log });
+  activity.register(router);
   const forwarded = [];
   const main = http.createServer(async (req, res) => {
     if (await router.handle(req, res, new URL(req.url, 'http://localhost'))) return;
@@ -89,12 +91,15 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal(signIn.headers['referrer-policy'], 'same-origin');
     for (const target of ['/api/test', '/api/settings', '/api/fridge', '/api/fridge/photo?v=1',
       '/api/cupboard', '/api/cupboard/photo?v=1', '/apps/cameras/index.js', '/apps/cameras/styles.css',
+      '/api/activity', '/apps/activity/index.js', '/apps/activity/styles.css',
       '/kit.js', '/apps/workout/index.js', '/media/test.mp4', '/cache/test.jpg']) {
       const response = await call(target);
       assert.equal(response.status, 401, target);
       assert.equal(response.headers['x-jakesdata-sign-in'], '/app-login');
     }
     assert.equal(forwarded.length, 0);
+    assert.equal((await call('/api/activity/enabled', { method: 'POST', headers: mutateHeaders,
+      body: '{"enabled":false}' })).status, 401);
     assert.equal((await call('/api/health', { headers: { Host: 'evil.example' } })).status, 421);
   });
 
@@ -159,6 +164,29 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     }
   });
 
+  await suite.test('signed-in Activity supports reads and controls without forwarding app credentials', async t => {
+    const fixture = { enabled: true, interval: 300, lastContact: 0, nextCheck: 0, battery: null, entries: [], more: false };
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      requests.push({ url, ...options });
+      return Response.json({ ...(options.body ? JSON.parse(options.body) : fixture), key: 'private' });
+    });
+    const headers = { Cookie: cookie };
+    const read = await call('/api/activity', { headers });
+    assert.equal(read.status, 200);
+    assert.equal(read.headers['cache-control'], 'private, no-store');
+    assert.deepEqual(JSON.parse(read.text), fixture);
+    const write = { method: 'POST', headers: { ...mutateHeaders, ...headers }, body: '{"enabled":false}' };
+    const result = await call('/api/activity/enabled', write);
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(result.text), { enabled: false });
+    assert.equal((await call('/api/activity/enabled', { ...write, headers })).status, 403);
+    assert.equal((await call('/api/%61ctivity', { headers: { ...headers, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+    assert.deepEqual(requests.map(r => r.url), ['http://127.0.0.1:8778/state', 'http://127.0.0.1:8778/enabled']);
+    assert.equal(requests[0].headers, undefined);
+    assert.deepEqual(requests[1].headers, { 'Content-Type': 'application/json' });
+  });
+
   await suite.test('raw and encoded path confusion cannot bypass access checks', async () => {
     const paths = ['/api/../api/connector', '/api/%2e%2e/api/connector', '/api%2fconnector', '/api/%2563onnector',
       '/api/connector%5csessions', '/api//connector', '//example.org/api/test', '/api/%00test', '/api/%zz',
@@ -198,6 +226,27 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal(JSON.parse(mcp.text).result.serverInfo.name, 'jakes-brain');
     assert.equal((await call('/api/test', { headers: { Authorization: `Bearer ${mcpToken}` } })).status, 401);
     assert.equal((await call('/mcp', { method: 'POST', headers: { Authorization: `Bearer ${cookie.split('=')[1]}` }, body: '{}' })).status, 401);
+  });
+
+  await suite.test('MCP cannot discover, read or change Activity, including encoded paths', async t => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}));
+    const tool = async (name, args) => {
+      const response = await call('/mcp', { method: 'POST',
+        headers: { Authorization: `Bearer ${mcpToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }) });
+      assert.equal(response.status, 200);
+      return JSON.parse(response.text).result;
+    };
+    const catalog = await tool('app_catalog', {});
+    assert.equal(catalog.isError, false);
+    assert.doesNotMatch(catalog.content[0].text, /activity/i);
+    assert.equal((await tool('app_catalog', { app: 'activity', source: true })).isError, true);
+    for (const path of ['/api/activity', '/api/%61ctivity/', '/api/activity?before=123']) {
+      assert.equal((await tool('app_read', { path })).isError, true);
+    }
+    assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/enabled',
+      body: { enabled: true } })).isError, true);
+    assert.equal(fetch.mock.callCount(), 0);
   });
 
   await suite.test('pairing is private, hashed, short lived and one-use; native redemption returns the cookie', async () => {

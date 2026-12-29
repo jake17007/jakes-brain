@@ -132,6 +132,10 @@ export function createAppGateway({ auth, mainPort }) {
     if (req.headers.origin && req.headers.origin !== origin.origin) throw new HttpError(403, 'Open the app and try again.');
     if (!SAFE_METHODS.has(req.method)) requireOrigin(req, origin);
     const decodedPath = decodeURIComponent(url.pathname);
+    // The loopback proxy strips Sec-Fetch-Site. Reject cross-site Activity reads here too.
+    if (/^\/api\/activity(?:\/|$)/.test(decodedPath) && req.headers['sec-fetch-site'] === 'cross-site') {
+      throw new HttpError(403, 'Open the app and try again.');
+    }
     if (/^\/api\/(?:connector|workstreams\/apify)(?:\/|$)/.test(decodedPath)) throw new HttpError(404, 'Not found.');
     if (url.pathname === '/app-login') {
       if (req.method === 'GET') {

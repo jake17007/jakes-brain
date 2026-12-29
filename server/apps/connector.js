@@ -48,9 +48,9 @@ const APPS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SPEC_FILE = path.join(APPS_DIR, '..', '..', 'SPEC.md');
 const APP_ORIGIN = `http://127.0.0.1:${MAIN_PORT}`;
 const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
-// Stays out of the connector entirely: who may sign in is decided on the private app only, and
-// bank and Instagram credentials are entered in the local app, never through the connector.
-const DENY = /^\/api\/(connector|finances\/(connect|unlock|lock)|dashboard\/networth|workstreams\/apify)(\/|$)/;
+// Keep sign-in, bank and Instagram credentials, and private room observations and
+// controls out of both the catalog and the connector's read/write tools.
+const DENY = /^\/api\/(connector|activity|finances\/(connect|unlock|lock)|dashboard\/networth|workstreams\/apify)(\/|$)/;
 // The Zora bot trades real money, so nothing that writes under here ever goes through Claude.
 const READ_ONLY = /^\/api\/bots(\/|$)/;
 // Raw file bodies, which a JSON tool call can't carry.
@@ -321,7 +321,7 @@ async function callApp(method, rawPath, query, body) {
     throw new ApiFail('path must look like /api/food/day/today');
   }
   if (url.origin !== APP_ORIGIN || !pathname.startsWith('/api/')) throw new ApiFail('path must start with /api/');
-  if (DENY.test(pathname)) throw new ApiFail("the connector's own settings can only be changed in the app");
+  if (DENY.test(pathname)) throw new ApiFail('this route is only available in the app');
   if (method !== 'GET' && READ_ONLY.test(pathname)) throw new ApiFail('this app is read-only through Claude');
   if (method !== 'GET' && UPLOAD.test(pathname)) throw new ApiFail('file uploads have to be done in the app');
   if (pathname === '/api/settings' && method !== 'GET' && Object.keys(body || {}).some((k) => k.startsWith('connector.'))) {

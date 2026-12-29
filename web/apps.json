@@ -12,6 +12,7 @@
     "tasks",
     "grocery",
     "cameras",
+    "activity",
     "reminders",
     "workout",
     "food",
@@ -98,6 +99,10 @@
     "cameras": {
       "label": "Cameras",
       "color": "#087F83"
+    },
+    "activity": {
+      "label": "Activity",
+      "color": "#5753CA"
     },
     "grocery": {
       "label": "Groceries",
