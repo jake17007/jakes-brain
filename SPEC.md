@@ -469,6 +469,9 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
     broken (`swapNote` in lib.js) — that workout is left out of the suggestion and the history
     trend, the reason says which date was skipped and quotes the note, and the history list marks
     it "different exercise". If every recent workout was a swap, no weight is suggested.
+  - Carries (2026-12-30): exercise kind `carry` = weight + distance (lb/kg and the exercise's
+    distance unit, e.g. "50 lb · 40 yd"). Migration `workout-5` moved the suitcase carries (were
+    distance & time) and an unused Farmer's Walk to it. Records: heaviest weight, longest distance.
   - Time exercises get a Timer column: play counts down the set's time (else the previous time,
     else a 15 s–2 min choice), then logs it, checks the set and starts the rest. The bottom bar
     shows Hold with Cancel / Done (Done = log the time held so far). `draft.hold` keeps it across reloads.

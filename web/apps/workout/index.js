@@ -609,7 +609,9 @@ async function exerciseView(id, alive) {
   const metrics = ex.kind === 'weight'
     ? [['e1rm', 'Best est. 1RM'], ['weight', 'Heaviest weight'], ['volume', 'Session volume']]
     : ex.kind === 'reps' ? [['reps', 'Most reps']]
-      : ex.kind === 'time' ? [['time', 'Longest time']] : [['distance', 'Longest distance'], ['time', 'Longest time']];
+      : ex.kind === 'time' ? [['time', 'Longest time']]
+        : ex.kind === 'carry' ? [['weight', 'Heaviest weight'], ['distance', 'Longest distance']]
+          : [['distance', 'Longest distance'], ['time', 'Longest time']];
   let metric = store.get('workout.metric', 'e1rm');
   if (!metrics.some(([m]) => m === metric)) metric = metrics[0][0];
   const valueOf = (s, m) => {

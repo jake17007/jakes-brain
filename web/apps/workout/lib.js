@@ -9,7 +9,7 @@ export const LB_PER_KG = 2.2046226218;
 export const M_PER_MI = 1609.344;
 export const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Legs', 'Glutes', 'Core', 'Cardio', 'Full Body', 'Other'];
 export const EQUIPMENT = ['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight', 'Kettlebell', 'Band', 'Other'];
-export const KIND_LABELS = { weight: 'Weight & reps', reps: 'Reps only', time: 'Duration', cardio: 'Distance & time' };
+export const KIND_LABELS = { weight: 'Weight & reps', reps: 'Reps only', time: 'Duration', cardio: 'Distance & time', carry: 'Weight & distance' };
 export const SET_KIND_LABELS = { normal: 'Normal set', warmup: 'Warm-up set', drop: 'Drop set', failure: 'Failure set' };
 export const REST_CHOICES = [0, 30, 45, 60, 90, 120, 150, 180, 240, 300];
 export const HOLD_CHOICES = [15, 20, 30, 45, 60, 90, 120];
@@ -102,8 +102,9 @@ export function setText(kind, s, exerciseDistanceUnit = '') {
   if (kind === 'reps') return `${s.reps ?? 0} reps`;
   if (kind === 'time') return fmtClock(s.seconds || 0);
   const parts = [];
+  if (kind === 'carry' && s.weight_kg) parts.push(`${fmtWeight(s.weight_kg)} ${units}`);
   if (s.meters) parts.push(`${trim(metersToDistance(s.meters, exerciseDistanceUnit), 2)} ${distanceUnit(exerciseDistanceUnit)}`);
-  if (s.seconds) parts.push(fmtClock(s.seconds));
+  if (s.seconds && kind !== 'carry') parts.push(fmtClock(s.seconds));
   return parts.join(' · ') || '—';
 }
 
@@ -204,6 +205,12 @@ export function serverSet(kind, s, u, exerciseDistanceUnit = '') {
     const d = n(s.d);
     out.meters = d === null ? null : s.d === s.d_source && s.d_unit_source === distanceUnit(exerciseDistanceUnit, u) && typeof s.meters_source === 'number'
       ? s.meters_source : Math.round(distanceToMeters(d, exerciseDistanceUnit, u) * 1000) / 1000;
+    if (kind === 'carry') {
+      const w = n(s.w);
+      out.weight_kg = w === null ? null : Math.round(toKg(w, u) * 1000) / 1000;
+      if (!out.meters && !out.weight_kg) return null;
+      return out;
+    }
     out.seconds = clockToSeconds(s.t);
     if (!out.meters && !out.seconds) return null;
   }
@@ -375,7 +382,7 @@ function strike(at) {
 const workSets = (sets) => sets.filter((s) => s.kind !== 'warmup');
 
 // What one session is "worth" for the trend, by exercise kind (null when it has nothing).
-function sessionBest(kind, sets) {
+function sessionBest(kind, sets, byLoad = false) {
   const work = workSets(sets);
   if (!work.length) return null;
   if (kind === 'weight') {
@@ -384,23 +391,30 @@ function sessionBest(kind, sets) {
   }
   if (kind === 'reps') return Math.max(...work.map((s) => s.reps || 0)) || null;
   if (kind === 'time') return Math.max(...work.map((s) => s.seconds || 0)) || null;
+  if (kind === 'carry') {
+    // Once any carry has a load, the trend is about load; older distance-only carries drop out.
+    const top = Math.max(...work.map((s) => s.weight_kg || 0));
+    return top > 0 ? top : (byLoad ? null : Math.max(...work.map((s) => s.meters || 0)) || null);
+  }
   return Math.max(...work.map((s) => s.meters || 0)) || Math.max(...work.map((s) => s.seconds || 0)) || null;
 }
 
 // One line, computed from the numbers (no AI): "Top set 125 → 135 lb over 5 workouts · best est. 1RM 168 lb".
 export function historySummary(kind, sessions, exerciseDistanceUnit = '') {
-  const points = sessions.map((s) => sessionBest(kind, s.sets)).filter((v) => v !== null);
+  const loaded = kind === 'carry' && sessions.some((s) => workSets(s.sets).some((x) => x.weight_kg > 0));
+  if (loaded) sessions = sessions.filter((s) => workSets(s.sets).some((x) => x.weight_kg > 0));
+  const points = sessions.map((s) => sessionBest(kind, s.sets, loaded)).filter((v) => v !== null);
   if (!points.length) return 'Warm-ups only so far';
   const newest = points[0];
   const oldest = points[points.length - 1];
   const n = sessions.length;
   const span = n === 1 ? 'last workout' : `over ${n} workouts`;
-  const weighted = kind === 'weight' && sessions.some((s) => workSets(s.sets).some((x) => x.weight_kg > 0));
+  const weighted = (kind === 'weight' || kind === 'carry') && sessions.some((s) => workSets(s.sets).some((x) => x.weight_kg > 0));
   let show;
   let what;
   if (weighted) {
     show = (v) => `${fmtWeight(v)} ${units}`;
-    what = 'Top set';
+    what = kind === 'carry' ? 'Heaviest' : 'Top set';
   } else if (kind === 'weight' || kind === 'reps') {
     show = (v) => `${v} reps`;
     what = 'Most reps';
@@ -416,7 +430,7 @@ export function historySummary(kind, sessions, exerciseDistanceUnit = '') {
   if (n === 1) line = `${what} ${show(newest)} last workout`;
   else if (Math.abs(newest - oldest) < 1e-6) line = `${what} steady at ${show(newest)} ${span}`;
   else line = `${what} ${show(oldest)} → ${show(newest)} ${span}`;
-  if (weighted) {
+  if (weighted && kind === 'weight') {
     const best = Math.max(...sessions.flatMap((s) => workSets(s.sets).map((x) => e1rm(x.weight_kg, x.reps))));
     if (best > 0) line += ` · best est. 1RM ${fmtWeight(best)} ${units}`;
   }

@@ -181,6 +181,7 @@ export function mountLogger(root, ctx, draft, { onDone } = {}) {
     if (kind === 'weight') return [['w', units, 'decimal'], ['r', 'Reps', 'numeric']];
     if (kind === 'reps') return [['r', 'Reps', 'numeric']];
     if (kind === 'time') return [['t', 'Time', 'numeric']];
+    if (kind === 'carry') return [['w', units, 'decimal'], ['d', distanceUnit(exerciseDistanceUnit, units), 'decimal']];
     return [['d', distanceUnit(exerciseDistanceUnit, units), 'decimal'], ['t', 'Time', 'numeric']];
   }
 
@@ -368,7 +369,7 @@ export function mountLogger(root, ctx, draft, { onDone } = {}) {
     if (!s.done) {
       if (ph) fillDraftValues(s, ph, false);
       if (!serverSet(ex.kind, s, units, ex.distance_unit)) {
-        toast(ex.kind === 'time' ? 'Enter a time first' : ex.kind === 'cardio' ? 'Enter a distance or time first' : 'Enter reps first', { kind: 'error' });
+        toast(ex.kind === 'time' ? 'Enter a time first' : ex.kind === 'cardio' ? 'Enter a distance or time first' : ex.kind === 'carry' ? 'Enter a weight or distance first' : 'Enter reps first', { kind: 'error' });
         haptic('error');
         return;
       }
@@ -633,7 +634,7 @@ export function mountLogger(root, ctx, draft, { onDone } = {}) {
     const actions = mode === 'active' ? [{ label: 'Exercise History', value: 'history' }] : [];
     actions.push({ label: 'Form Video Link', value: 'video' });
     actions.push({ label: 'Replace Exercise', value: 'replace' });
-    if (ex.kind === 'cardio') actions.push({ label: 'Distance Unit', value: 'distance_unit' });
+    if (ex.kind === 'cardio' || ex.kind === 'carry') actions.push({ label: 'Distance Unit', value: 'distance_unit' });
     if (i > 0) actions.push({ label: 'Move Up', value: 'up' });
     if (i < draft.exercises.length - 1) actions.push({ label: 'Move Down', value: 'down' });
     actions.push({ label: 'Remove Exercise', value: 'remove', destructive: true });

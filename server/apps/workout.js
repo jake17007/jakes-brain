@@ -4,6 +4,7 @@
 //
 // Exercise kinds decide which numbers a set has:
 //   weight -> weight_kg + reps   reps -> reps   time -> seconds   cardio -> meters + seconds
+//   carry -> weight_kg + meters (suitcase carry, farmer's walk: the load and how far)
 // Set kinds: normal | warmup | drop | failure. Weights are stored in kg, distances in metres;
 // the client converts to lb / miles for display.
 //
@@ -69,7 +70,7 @@
 // weekdays are training-day hints; missed days never skip the next routine.
 import { readJsonBody, sendJson, sendEmpty, HttpError } from '../http.js';
 
-export const KINDS = ['weight', 'reps', 'time', 'cardio'];
+export const KINDS = ['weight', 'reps', 'time', 'cardio', 'carry'];
 export const SET_KINDS = ['normal', 'warmup', 'drop', 'failure'];
 export const MUSCLES = ['Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Legs', 'Glutes', 'Core', 'Cardio', 'Full Body', 'Other'];
 export const EQUIPMENT = ['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight', 'Kettlebell', 'Band', 'Other'];
@@ -146,7 +147,7 @@ const LIBRARY = [
   ['Russian Twist', 'Core', 'Bodyweight', 'reps'],
   ['Ab Wheel', 'Core', 'Other', 'reps'],
   ['Kettlebell Swing', 'Full Body', 'Kettlebell', 'weight'],
-  ['Farmer\'s Walk', 'Full Body', 'Dumbbell', 'weight'],
+  ['Farmer\'s Walk', 'Full Body', 'Dumbbell', 'carry'],
   ['Burpee', 'Full Body', 'Bodyweight', 'reps'],
   ['Running', 'Cardio', 'Other', 'cardio'],
   ['Treadmill', 'Cardio', 'Machine', 'cardio'],
@@ -242,6 +243,15 @@ export default {
       // A form video per exercise; '' means "search YouTube for it".
       id: 'workout-4',
       sql: "ALTER TABLE workout_exercises ADD COLUMN video_url TEXT NOT NULL DEFAULT '';",
+    },
+    {
+      // Carries track the load and the distance. Suitcase carries were logged as distance & time
+      // (no weight); their logged distances stay as they are. Farmer's Walk moves only if unused.
+      id: 'workout-5',
+      sql: `
+        UPDATE workout_exercises SET kind = 'carry' WHERE kind = 'cardio' AND lower(name) LIKE '%carry%';
+        UPDATE workout_exercises SET kind = 'carry'
+          WHERE name = 'Farmer''s Walk' AND id NOT IN (SELECT DISTINCT exercise_id FROM workout_sets);`,
     },
   ],
   register(r, ctx) {
@@ -654,6 +664,9 @@ function bests(kind, sets) {
       up('reps', s.reps);
     } else if (kind === 'time') {
       up('time', s.seconds);
+    } else if (kind === 'carry') {
+      up('weight', s.weight_kg);
+      up('distance', s.meters);
     } else {
       up('distance', s.meters);
       up('time', s.seconds);
