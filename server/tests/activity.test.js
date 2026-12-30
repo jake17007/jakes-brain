@@ -7,7 +7,7 @@ import activity from '../apps/activity.js';
 const seen = 1700000000.25;
 const battery = { present: true, percent: 0, usb: true, charging: true, seen };
 const ready = { seen, presence: 'person', status: 'ready', activity: 'Reading', description: 'A person is holding a book.' };
-const state = { enabled: true, interval: 300, lastContact: seen, nextCheck: seen + 300, battery, entries: [ready], more: false };
+const state = { enabled: true, interval: 60, lastContact: seen, nextCheck: seen + 60, battery, entries: [ready], more: false };
 const initial = { enabled: false, interval: 300, lastContact: 0, nextCheck: 0, battery: null, entries: [], more: false };
 const json = { origin: 'http://localhost:4800', 'content-type': 'application/json; charset=utf-8' };
 const pause = { method: 'POST', headers: json, body: '{"enabled":false}' };
@@ -64,9 +64,9 @@ test('Activity exposes only known archive statuses and works with older receiver
   for (let i = 0; i < unsupported.length; i++) assert.deepEqual((await call()).body, state);
 });
 
-test('Temporary 30-second checks show queued, running, and ended states', async t => {
+test('Temporary 30-second checks show queued, running, and resumed one-minute states', async t => {
   const queued = { ...state, burstQueued: true, burstUntil: 0, archive: 'saved' };
-  const active = { ...queued, interval: 30, burstQueued: false, burstUntil: seen + 600 };
+  const active = { ...queued, interval: 30, nextCheck: seen + 30, burstQueued: false, burstUntil: seen + 600 };
   const ended = { ...queued, burstQueued: false };
   const { call } = fixture(t, queued, active, ended, { ...queued, burstUntil: 'private' },
     { ...queued, burstQueued: 1 }, { ...active, interval: 60 });

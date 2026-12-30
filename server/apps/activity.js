@@ -1,6 +1,7 @@
 // Private Activity timeline. Access is limited to the local desktop and signed-in app.
 // GET /api/activity[?before=<Unix seconds>] -> { enabled, interval, lastContact,
 //   nextCheck, battery, archive?, burstQueued?, burstUntil?, entries: [{ seen, presence, activity, description, status }], more }
+// interval is in seconds. Normal checks use 60, older receivers use 300 and temporary checks use 30.
 // archive reports the last save attempt on the Linux PC. Only allowlisted status codes leave it.
 // POST /api/activity/enabled { enabled: boolean } -> { enabled }
 // POST /api/activity/burst { enabled: boolean } -> { enabled } for 30-second checks for ten minutes.
@@ -96,11 +97,12 @@ export default {
         throw new HttpError(400, 'Supply one positive timestamp for before.');
       }
       const data = await receiver(before ? `/state?before=${before}` : '/state');
-      if (typeof data?.enabled !== 'boolean' || ![30, 300].includes(data.interval) || !timestamp(data.lastContact)
+      if (typeof data?.enabled !== 'boolean' || ![30, 60, 300].includes(data.interval) || !timestamp(data.lastContact)
           || !timestamp(data.nextCheck) || typeof data.more !== 'boolean'
           || !Array.isArray(data.entries) || data.entries.length > 100) throw unavailable();
       const hasBurst = data.burstUntil !== undefined || data.burstQueued !== undefined;
-      if (hasBurst && (!timestamp(data.burstUntil) || typeof data.burstQueued !== 'boolean')) throw unavailable();
+      if (hasBurst && (!timestamp(data.burstUntil) || typeof data.burstQueued !== 'boolean'
+          || (data.burstUntil > 0) !== (data.interval === 30))) throw unavailable();
       return { enabled: data.enabled, interval: data.interval, lastContact: data.lastContact,
         nextCheck: data.nextCheck, battery: projectBattery(data.battery),
         archive: archiveStatuses.has(data.archive) ? data.archive : undefined,

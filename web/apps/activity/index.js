@@ -103,7 +103,7 @@ export default {
       next.textContent = offline ? 'Schedule unavailable' : !enabled ? 'Checks paused'
         : stale ? 'Waiting for camera' : nextCheck > now ? 'Next check · ' + stamp(nextCheck, interval === 30)
         : nextCheck && now - nextCheck > 60 ? 'Check overdue' : 'Awaiting next check';
-      pace.textContent = interval === 30 ? 'Every 30 seconds' : 'Every 5 minutes';
+      pace.textContent = interval === 30 ? 'Every 30 seconds' : interval === 60 ? 'Every minute' : 'Every 5 minutes';
       toggle.disabled = burstToggle.disabled = !!saving || offline;
       toggle.replaceChildren(icon(enabled ? 'pause' : 'play', { size:17, strokeWidth:3 }),
         saving === 'enabled' ? 'Saving…' : enabled ? 'Pause' : 'Resume');
