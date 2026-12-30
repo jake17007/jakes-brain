@@ -91,7 +91,7 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal(signIn.headers['referrer-policy'], 'same-origin');
     for (const target of ['/api/test', '/api/settings', '/api/fridge', '/api/fridge/photo?v=1',
       '/api/cupboard', '/api/cupboard/photo?v=1', '/apps/cameras/index.js', '/apps/cameras/styles.css',
-      '/api/activity', '/apps/activity/index.js', '/apps/activity/styles.css',
+      '/api/activity', '/api/activity?camera=2', '/apps/activity/index.js', '/apps/activity/styles.css',
       '/kit.js', '/apps/workout/index.js', '/media/test.mp4', '/cache/test.jpg']) {
       const response = await call(target);
       assert.equal(response.status, 401, target);
@@ -186,9 +186,14 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal((await call('/api/activity/enabled', { ...write, headers })).status, 403);
     assert.equal((await call('/api/activity/burst', { ...write, headers })).status, 403);
     assert.equal((await call('/api/activity/burst', write)).status, 200);
+    assert.deepEqual(JSON.parse((await call('/api/activity?camera=2&before=123', { headers })).text), fixture);
+    assert.equal((await call('/api/activity/enabled?camera=2', write)).status, 200);
+    assert.equal((await call('/api/activity/burst?camera=2', write)).status, 200);
+    assert.equal((await call('/api/activity?camera=2', { headers: { ...headers, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
     assert.equal((await call('/api/%61ctivity', { headers: { ...headers, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
     assert.deepEqual(requests.map(r => r.url), ['http://127.0.0.1:8778/state', 'http://127.0.0.1:8778/enabled',
-      'http://127.0.0.1:8778/burst']);
+      'http://127.0.0.1:8778/burst', 'http://127.0.0.1:8779/state?before=123',
+      'http://127.0.0.1:8779/enabled', 'http://127.0.0.1:8779/burst']);
     assert.equal(requests[0].headers, undefined);
     assert.deepEqual(requests[1].headers, { 'Content-Type': 'application/json' });
   });
@@ -247,12 +252,14 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal(catalog.isError, false);
     assert.doesNotMatch(catalog.content[0].text, /activity/i);
     assert.equal((await tool('app_catalog', { app: 'activity', source: true })).isError, true);
-    for (const path of ['/api/activity', '/api/%61ctivity/', '/api/activity?before=123']) {
+    for (const path of ['/api/activity', '/api/%61ctivity/', '/api/activity?before=123', '/api/activity?camera=2']) {
       assert.equal((await tool('app_read', { path })).isError, true);
     }
     assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/enabled',
       body: { enabled: true } })).isError, true);
     assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/burst',
+      body: { enabled: true } })).isError, true);
+    assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/enabled?camera=2',
       body: { enabled: true } })).isError, true);
     assert.equal(fetch.mock.callCount(), 0);
   });

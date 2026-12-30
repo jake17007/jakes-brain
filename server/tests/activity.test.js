@@ -54,6 +54,45 @@ test('Activity projects each record, strips private fields and pages by exact ti
   assert.ok(requests.every(r => r.signal instanceof AbortSignal && r.redirect === 'error' && r.cache === 'no-store'));
 });
 
+test('each camera pages its own timeline and receives only its own controls', async t => {
+  const second = { ...state, battery: { ...battery, percent: 83 }, entries: [{ ...ready, activity: 'Seated' }] };
+  const { call, requests } = fixture(t, second, state, initial, { enabled: false }, { enabled: true }, state);
+  assert.deepEqual((await call('?camera=2')).body, second);
+  assert.deepEqual((await call('?camera=1')).body, state);
+  assert.deepEqual((await call('?camera=2&before=' + seen)).body, initial);
+  assert.deepEqual((await call('/enabled?camera=2', pause)).body, { enabled: false });
+  assert.deepEqual((await call('/burst?camera=2', { ...pause, body: '{"enabled":true}' })).body, { enabled: true });
+  assert.deepEqual((await call()).body, state);
+  assert.deepEqual(requests.map(r => r.url), [
+    'http://127.0.0.1:8779/state', 'http://127.0.0.1:8778/state', 'http://127.0.0.1:8779/state?before=' + seen,
+    'http://127.0.0.1:8779/enabled', 'http://127.0.0.1:8779/burst', 'http://127.0.0.1:8778/state',
+  ]);
+  assert.deepEqual(requests.filter(r => r.method === 'POST').map(r => r.body), [pause.body, '{"enabled":true}']);
+});
+
+test('no fallback from an offline second camera to the first', async t => {
+  const { call, requests } = fixture(t, new Error('private'), new Error('private'), state);
+  for (const response of [await call('?camera=2'), await call('/enabled?camera=2', pause)]) {
+    assert.equal(response.status, 503);
+    assert.doesNotMatch(response.body.error, /private|127\.0\.0\.1|8779/);
+  }
+  assert.deepEqual((await call()).body, state);
+  assert.equal(requests.length, 3);
+});
+
+test('reject duplicate, unknown and out-of-range camera selectors', async t => {
+  const { call, requests } = fixture(t);
+  for (const query of ['?camera=', '?camera=0', '?camera=3', '?camera=02', '?camera=8779',
+    '?camera=2&camera=1', '?camera=2&port=8779', '?camera=2&unknown=true']) {
+    assert.equal((await call(query)).status, 400, query);
+    assert.equal((await call('/enabled' + query, pause)).status, 400, query);
+    assert.equal((await call('/burst' + query, pause)).status, 400, query);
+  }
+  assert.equal((await call('?camera=2&before=1&before=2')).status, 400);
+  assert.equal((await call('/enabled?camera=2&before=1', pause)).status, 400);
+  assert.equal(requests.length, 0);
+});
+
 test('Activity exposes only known archive statuses and works with older receivers', async t => {
   const expected = ['saved', 'low_space', 'full', 'error', 'pending', 'off'];
   const unsupported = [undefined, null, 'private path', { file: 'private' }, ['saved']];

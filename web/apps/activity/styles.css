@@ -17,8 +17,18 @@
     --faint: #898993;
     --unsure: #ffba70;
   }
+  .app-activity .camera-selector > button[aria-pressed="true"] { background: #515157; color: #fff; }
 }
 .app-activity main { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.app-activity .camera-selector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 4px 0 16px;
+}
+.app-activity .camera-selector > button { min-height: 44px; font-size: 15px; cursor: pointer; }
+.app-activity .camera-selector > button::before { inset: 0; }
+.app-activity .camera-selector > button:focus-visible { outline: 2px solid var(--ink); }
+.app-activity .camera-selector > button:disabled { opacity: .65; }
 .app-activity h2, .app-activity p { margin: 0; }
 .app-activity .camera, .app-activity .schedule, .app-activity .power, .app-activity .toggle {
   display: flex; align-items: center; gap: 9px;

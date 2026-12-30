@@ -1,7 +1,8 @@
 // Each check is a single observation. Don't infer identity or fill gaps between checks.
-import { api, el, fmt, haptic, icon, navbar, navButton } from '../../kit.js';
+import { api, el, fmt, haptic, icon, navbar, navButton, store } from '../../kit.js';
 
 const endpoint = '/api/activity';
+const preference = 'activity.camera';
 const storageMessages = new Map([
   ['saved', 'Last photo saved on your Linux PC.'],
   ['low_space', 'Photo saving paused. Free up space on your Linux PC.'],
@@ -53,6 +54,12 @@ export default {
     const { signal } = lifetime;
     let data, entries = [], more = false, loading = false, saving = false, offline = false;
     let revision = 0, signature;
+    let camera = store.get(preference) === 2 ? 2 : 1;
+    const buttons = [1, 2].map(id => el('button', {
+      type:'button', text:'Camera ' + id, 'aria-pressed':String(id === camera),
+      'on:click':() => selectCamera(id),
+    }));
+    const selector = el('div', { class:'segmented camera-selector', role:'group', 'aria-label':'Activity camera' }, buttons);
     const refresh = navButton({ icon:'refresh', label:'Refresh activity', onClick:() => load() });
     const state = el('strong', { text:'Connecting…' });
     const contact = el('span');
@@ -72,9 +79,42 @@ export default {
     const pageError = el('p', { class:'warning', role:'alert', hidden:true });
     root.append(navbar({ title:'Activity', right:[refresh] }),
       el('main', { class:'app-content' },
+        selector,
         el('div', { class:'camera' }, icon('camera', { size:23 }), el('div', {}, state, contact), power),
         warning, el('section', { class:'card overview', 'aria-label':'Room camera' }, latest, schedule, burst),
         storage, history, pageError, older));
+
+    function path(suffix = '', before) {
+      const params = new URLSearchParams();
+      if (camera === 2) params.set('camera', '2');
+      if (before != null) params.set('before', before);
+      const query = params.toString();
+      return endpoint + suffix + (query ? '?' + query : '');
+    }
+
+    function clearView() {
+      data = signature = undefined;
+      entries = [];
+      more = false;
+      for (const node of [latest, history, power, contact, storage, next, pace, burstStatus, pageError, warning]) {
+        node.replaceChildren();
+      }
+      power.removeAttribute('title');
+      schedule.hidden = burst.hidden = pageError.hidden = older.hidden = storage.hidden = warning.hidden = true;
+    }
+
+    function selectCamera(id) {
+      if (id === camera || saving) return;
+      ++revision; // Discard pending responses, even after switching away and back.
+      loading = offline = false;
+      camera = id;
+      store.set(preference, id);
+      buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i + 1 === id)));
+      clearView();
+      state.textContent = 'Connecting…';
+      haptic('light');
+      load();
+    }
 
     function render() {
       if (!data) return;
@@ -142,8 +182,7 @@ export default {
       loading = refresh.disabled = older.disabled = true;
       if (paging) older.textContent = 'Loading…';
       try {
-        const cursor = paging ? '?before=' + entries.at(-1).seen : '';
-        const page = await api(endpoint + cursor, { signal });
+        const page = await api(path('', paging ? entries.at(-1).seen : null), { signal });
         if (signal.aborted || current !== revision) return;
         if (paging) {
           entries.push(...page.entries);
@@ -166,17 +205,8 @@ export default {
       } catch (error) {
         if (signal.aborted || current !== revision) return;
         if (error.status === 401 || error.status === 403) {
-          data = signature = undefined;
-          entries = [];
-          latest.replaceChildren();
-          history.replaceChildren();
-          power.replaceChildren();
-          power.removeAttribute('title');
-          contact.textContent = '';
-          storage.textContent = '';
-          storage.hidden = true;
+          clearView();
           state.textContent = 'Private activity';
-          schedule.hidden = burst.hidden = pageError.hidden = older.hidden = true;
           warning.textContent = 'Open Activity in the signed-in app or on your home PC.';
           warning.hidden = false;
         } else if (paging) {
@@ -205,10 +235,11 @@ export default {
       ++revision; // A refresh that began before the change must not overwrite it.
       loading = false;
       saving = control;
+      for (const button of buttons) button.disabled = true;
       refresh.disabled = older.disabled = true;
       render();
       try {
-        await api(endpoint + '/' + control, { method:'POST', body:{ enabled }, signal });
+        await api(path('/' + control), { method:'POST', body:{ enabled }, signal });
         if (signal.aborted) return;
         haptic('light');
       } catch {
@@ -220,8 +251,11 @@ export default {
       } finally {
         if (!signal.aborted) {
           saving = refresh.disabled = older.disabled = false;
+          for (const button of buttons) button.disabled = false;
+          const expected = revision + 1;
           await load();
-          if (!signal.aborted && !offline && data && (temporary ? inBurst(data) : data.enabled) !== enabled) {
+          if (!signal.aborted && expected === revision && !offline && data
+              && (temporary ? inBurst(data) : data.enabled) !== enabled) {
             warning.textContent = temporary ? 'Couldn’t change the check interval. Try again.'
               : enabled ? 'Couldn’t resume checks. Try again.' : 'Couldn’t pause checks. Try again.';
             warning.hidden = false;

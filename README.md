@@ -22,7 +22,7 @@ The first screen is a home screen: a grid of tiles plus a dock. Each tile is one
 | Tasks | checklist (open / done), badge on the tile |
 | Groceries | shopping list grouped by aisle, check items into the cart, "Buy again" chips, badge on the tile |
 | Cameras | Switch between Fridge and Cupboard to see the latest full photo, battery level and grocery detections. Tap to add an item to Groceries. |
-| Activity | See a private timeline of room observations every minute and the camera battery level. Pause, resume or switch to 30-second checks for ten minutes. Only the signed-in app and local desktop can access observations. |
+| Activity | Switch between Camera 1 and Camera 2 to see each camera’s private timeline, battery and photo storage status. Each camera checks every minute. Pause, resume or switch to 30-second checks for ten minutes on the selected camera. Only the signed-in app and local desktop can access observations. |
 | Workout | Daily training program with ordered exercises, prescriptions, assessments and progress; live workout logging with the time pinned on top, weight suggestions, per-exercise history, form-video links, hold timers, rest timers that ding and stay on the lock screen, personal records |
 | Food | calorie + macro log: today against goals, entries by meal, 30-day history, one-tap usuals. Claude logs to it through the connector |
 | Calendar | month grid, day agenda, events |
