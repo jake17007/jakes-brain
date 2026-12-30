@@ -11,6 +11,9 @@ const state = { enabled: true, interval: 60, lastContact: seen, nextCheck: seen 
 const initial = { enabled: false, interval: 300, lastContact: 0, nextCheck: 0, battery: null, entries: [], more: false };
 const json = { origin: 'http://localhost:4800', 'content-type': 'application/json; charset=utf-8' };
 const pause = { method: 'POST', headers: json, body: '{"enabled":false}' };
+const photo = '/photo?seen=1700000000';
+const jpeg = Buffer.from('ffd8ffdb1234ffd9', 'hex');
+const image = (body = jpeg, headers = {}) => new Response(body, { headers: { 'Content-Type': 'image/jpeg', ...headers } });
 
 function fixture(t, ...queue) {
   const router = createRouter();
@@ -29,7 +32,10 @@ function fixture(t, ...queue) {
     });
     const res = {
       writeHead(status, headers) { Object.assign(this, { status, headers, headersSent: true }); },
-      end(data) { this.body = JSON.parse(data); this.writableEnded = true; },
+      end(data) {
+        this.body = this.headers['Content-Type'] === 'image/jpeg' ? data : JSON.parse(data);
+        this.writableEnded = true;
+      },
     };
     if (!await router.handle(req, res, new URL(req.url, 'http://localhost'))) res.status = 404;
     return res;
@@ -52,6 +58,64 @@ test('Activity projects each record, strips private fields and pages by exact ti
   assert.deepEqual((await call('?before=' + seen, { address: '::1' })).body, initial);
   assert.deepEqual(requests.map(r => r.url), ['http://127.0.0.1:8778/state', 'http://127.0.0.1:8778/state?before=' + seen]);
   assert.ok(requests.every(r => r.signal instanceof AbortSignal && r.redirect === 'error' && r.cache === 'no-store'));
+});
+
+test('timeline exposes only boolean photo availability and supports older receivers', async t => {
+  const entries = [true, false, undefined, null, 1, 'private', { path: 'private' }].map(photo => ({ ...ready, photo }));
+  const { call } = fixture(t, { ...state, entries });
+  assert.deepEqual((await call()).body.entries,
+    [{ ...ready, photo: true }, { ...ready, photo: false }, ready, ready, ready, ready, ready]);
+});
+
+test('photos use the selected camera, exact timestamp and optional thumbnail size without forwarding credentials', async t => {
+  const { call, requests } = fixture(t, image(), image(), image());
+  const result = await call(photo, { headers: { cookie: 'private', authorization: 'private' } });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.headers, { 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length,
+    'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' });
+  assert.deepEqual(result.body, jpeg);
+  assert.deepEqual((await call('/photo?camera=2&size=thumb&seen=1700000001')).body, jpeg);
+  const head = await call(photo + '&camera=1', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body, undefined);
+  assert.equal(head.headers['Content-Length'], jpeg.length);
+  assert.deepEqual(requests.map(r => r.url), [
+    'http://127.0.0.1:8778/photo?seen=1700000000', 'http://127.0.0.1:8779/photo?seen=1700000001&size=thumb',
+    'http://127.0.0.1:8778/photo?seen=1700000000',
+  ]);
+  assert.ok(requests.every(r => !r.headers && r.signal instanceof AbortSignal && r.redirect === 'error' && r.cache === 'no-store'));
+});
+
+test('photo requests reject missing, ambiguous and non-integer selectors before fetching', async t => {
+  const { call, requests } = fixture(t);
+  for (const query of ['', '?seen=', '?seen=0', '?seen=-1', '?seen=012', '?seen=1234567890123', '?seen=1.25',
+    '?seen=1e5', '?seen=1%26size%3Dthumb', '?seen=1&seen=2', '?seen=1&size=', '?seen=1&size=full',
+    '?seen=1&size=thumb&size=thumb', '?seen=1&camera=2&camera=1', '?seen=1&camera=3',
+    '?seen=1&before=2', '?seen=1&path=/private', '?seen=1&port=8778']) {
+    assert.equal((await call('/photo' + query)).status, 400, query);
+  }
+  assert.equal((await call(photo, pause)).status, 405);
+  assert.equal(requests.length, 0);
+});
+
+test('archive misses return 404 and invalid or oversized JPEGs fail privately without fallback', async t => {
+  const max = Buffer.alloc(524288);
+  max.writeUInt16BE(0xffd8);
+  max.writeUInt16BE(0xffd9, max.length - 2);
+  const invalid = [
+    new Error('private'), new Response('private', { status: 500 }), new Response('private', { status: 302 }),
+    image(jpeg, { 'Content-Type': 'text/plain' }), image('private'), image(jpeg.subarray(0, -2)), image(jpeg.subarray(2)),
+    image(jpeg, { 'Content-Length': '524289' }), image(Readable.from([max, Buffer.of(0)])),
+  ];
+  const { call, requests } = fixture(t, new Response('private', { status: 404 }), ...invalid, image(max));
+  for (const status of [404, ...invalid.map(() => 503)]) {
+    const result = await call(photo + '&camera=2');
+    assert.equal(result.status, status);
+    assert.doesNotMatch(result.body.error, /private|127\.0\.0\.1|8779/);
+    assert.equal(result.headers['Cache-Control'], 'no-store');
+  }
+  assert.deepEqual((await call(photo + '&camera=2')).body, max);
+  assert.ok(requests.every(r => r.url === 'http://127.0.0.1:8779' + photo));
 });
 
 test('each camera pages its own timeline and receives only its own controls', async t => {
@@ -143,7 +207,7 @@ test('only the enabled boolean reaches the control endpoint or returns to the ap
 
 test('rejects raw LAN, other origins, connector requests, cross-site access and missing write origin', async t => {
   const { call, requests } = fixture(t);
-  for (const [path, options] of [['', {}], ['/enabled', pause]]) {
+  for (const [path, options] of [['', {}], [photo, {}], ['/enabled', pause]]) {
     for (const headers of [{ host: 'external.invalid' }, { host: 'localhost:8080' }, { 'sec-fetch-site': 'cross-site' },
       { 'x-jakesdata-connector': '1' }, { origin: 'null' }, { origin: 'http://localhost:9999' }]) {
       assert.equal((await call(path, { ...options, headers: { ...options.headers, ...headers } })).status, 403);
@@ -157,7 +221,7 @@ test('rejects raw LAN, other origins, connector requests, cross-site access and 
 
 test('invalid updates, camera routes and non-timestamp parameters never reach any receiver', async t => {
   const { call, requests } = fixture(t);
-  for (const path of ['/image', '/photo', '/state', '/config', '/enabled/photo']) assert.equal((await call(path)).status, 404);
+  for (const path of ['/image', '/photo/latest', '/state', '/config', '/enabled/photo']) assert.equal((await call(path)).status, 404);
   assert.equal((await call('', pause)).status, 405);
   assert.equal((await call('/enabled')).status, 405);
   for (const query of ['?before=-1', '?before=0', '?before=', '?before=1.2.3', '?before=1&before=2',

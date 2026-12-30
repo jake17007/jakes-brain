@@ -1,5 +1,6 @@
 // Each check is a single observation. Don't infer identity or fill gaps between checks.
 import { api, el, fmt, haptic, icon, navbar, navButton, store } from '../../kit.js';
+import { createPhotos } from './photos.js';
 
 const endpoint = '/api/activity';
 const preference = 'activity.camera';
@@ -27,7 +28,7 @@ function observation(entry) {
   return { title:entry.activity || fallback[entry.presence] || 'Unclear', note:entry.description, tone };
 }
 
-function historyGroups(entries, exactMinutes) {
+function historyGroups(entries, exactMinutes, photos) {
   const groups = [];
   let previousDay, list;
   for (const entry of entries) {
@@ -40,6 +41,14 @@ function historyGroups(entries, exactMinutes) {
     }
     const { title, note, tone } = observation(entry);
     const exact = exactMinutes.has(minute(entry.seen));
+    if (entry.photo) {
+      const button = photos.preview(entry, false);
+      button.replaceChildren(button.firstChild, el('span', { class:'check-summary' },
+        time(entry.seen, clock(entry.seen, exact)), el('strong', { text:title }),
+        note && note !== title && el('span', { text:note })), icon('chevron-right', { size:16 }));
+      list.append(el('li', { class:'with-photo ' + tone }, button));
+      continue;
+    }
     list.append(el('li', { class:tone + (exact ? ' exact' : '') },
       time(entry.seen, clock(entry.seen, exact)),
       el('div', {}, el('strong', { text:title }), note && note !== title && el('p', { text:note }))));
@@ -77,12 +86,15 @@ export default {
     const storage = el('p', { class:'privacy', role:'status', hidden:true });
     const older = el('button', { class:'button', type:'button', text:'Load older checks', hidden:true, 'on:click':() => load(true) });
     const pageError = el('p', { class:'warning', role:'alert', hidden:true });
+    const photos = createPhotos({ root, signal, observation, denied, page:before => path('', before) });
     root.append(navbar({ title:'Activity', right:[refresh] }),
       el('main', { class:'app-content' },
         selector,
         el('div', { class:'camera' }, icon('camera', { size:23 }), el('div', {}, state, contact), power),
-        warning, el('section', { class:'card overview', 'aria-label':'Room camera' }, latest, schedule, burst),
-        storage, history, pageError, older));
+        warning, el('div', { class:'activity-body' },
+          el('div', { class:'current-check' },
+            el('section', { class:'card overview', 'aria-label':'Room camera' }, latest, schedule, burst), storage),
+          el('div', { class:'past-checks' }, history, pageError, older))));
 
     function path(suffix = '', before) {
       const params = new URLSearchParams();
@@ -92,7 +104,17 @@ export default {
       return endpoint + suffix + (query ? '?' + query : '');
     }
 
+    function denied() {
+      ++revision;
+      loading = refresh.disabled = older.disabled = false;
+      clearView();
+      state.textContent = 'Private activity';
+      warning.textContent = 'Open Activity in the signed-in app or on your home PC.';
+      warning.hidden = false;
+    }
+
     function clearView() {
+      photos.clear();
       data = signature = undefined;
       entries = [];
       more = false;
@@ -154,9 +176,10 @@ export default {
 
       // Avoid rebuilding the timeline and announcing the same observation on every poll.
       older.hidden = !more || !entries.length;
-      const change = JSON.stringify([new Date().toDateString(), enabled, interval, entries]);
+      const change = JSON.stringify([new Date().toDateString(), enabled, interval, more, entries]);
       if (change === signature) return;
       signature = change;
+      photos.update(camera, entries, more);
       const [entry, ...earlier] = entries;
       const exactMinutes = new Set();
       for (let i = 1; i < entries.length; i++) {
@@ -165,15 +188,18 @@ export default {
       }
       if (entry) {
         const { title, note, tone } = observation(entry);
-        latest.replaceChildren(el('div', { class:'sample ' + tone }, 'Latest check · ',
-          time(entry.seen, stamp(entry.seen, exactMinutes.has(minute(entry.seen)) || interval === 30))),
-          el('h2', { text:title }));
+        const sample = el('div', { class:'sample ' + tone }, 'Latest check · ',
+          time(entry.seen, stamp(entry.seen, exactMinutes.has(minute(entry.seen)) || interval === 30)));
+        latest.replaceChildren();
+        if (entry.photo) latest.append(photos.preview(entry, true));
+        else if (entry.photo === false) sample.append(' · No photo');
+        latest.append(sample, el('h2', { text:title }));
         if (note && note !== title) latest.append(el('p', { text:note }));
       } else {
         latest.replaceChildren(el('h2', { text:'No checks yet' }),
           el('p', { text:enabled ? 'The first observation will appear here.' : 'Resume to start checking the room.' }));
       }
-      history.replaceChildren(...historyGroups(earlier, exactMinutes));
+      history.replaceChildren(...historyGroups(earlier, exactMinutes, photos));
     }
 
     async function load(paging = false) {
@@ -205,10 +231,7 @@ export default {
       } catch (error) {
         if (signal.aborted || current !== revision) return;
         if (error.status === 401 || error.status === 403) {
-          clearView();
-          state.textContent = 'Private activity';
-          warning.textContent = 'Open Activity in the signed-in app or on your home PC.';
-          warning.hidden = false;
+          denied();
         } else if (paging) {
           pageError.textContent = 'Couldn’t load older checks. Try again.';
           pageError.hidden = false;

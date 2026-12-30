@@ -27,7 +27,10 @@ function request(port, pathname, { method = 'GET', headers = {}, body, publicHos
       headers: { ...(publicHost ? { Host: 'brain.example' } : {}), ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString() }));
+      res.on('end', () => {
+        const bytes = Buffer.concat(chunks);
+        resolve({ status: res.statusCode, headers: res.headers, text: bytes.toString(), bytes });
+      });
     });
     req.on('error', reject);
     req.end(body);
@@ -92,6 +95,7 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     for (const target of ['/api/test', '/api/settings', '/api/fridge', '/api/fridge/photo?v=1',
       '/api/cupboard', '/api/cupboard/photo?v=1', '/apps/cameras/index.js', '/apps/cameras/styles.css',
       '/api/activity', '/api/activity?camera=2', '/apps/activity/index.js', '/apps/activity/styles.css',
+      '/api/activity/photo?seen=123', '/api/activity/photo?camera=2&seen=123&size=thumb',
       '/kit.js', '/apps/workout/index.js', '/media/test.mp4', '/cache/test.jpg']) {
       const response = await call(target);
       assert.equal(response.status, 401, target);
@@ -198,6 +202,32 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.deepEqual(requests[1].headers, { 'Content-Type': 'application/json' });
   });
 
+  await suite.test('signed-in Activity photos remain private for both cameras', async t => {
+    const jpeg = Buffer.from('ffd8ffdb1234ffd9', 'hex');
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      requests.push({ url, headers: options.headers });
+      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public', 'Set-Cookie': 'unsafe=bad' } });
+    });
+    const headers = { Cookie: cookie };
+    for (const query of ['seen=123', 'camera=2&seen=123&size=thumb']) {
+      const path = '/api/activity/photo?' + query;
+      assert.equal((await call(path, { headers: { ...headers, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+      assert.equal((await call(path, { headers: { ...headers, Origin: 'https://evil.example' } })).status, 403);
+      const result = await call(path, { headers });
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.bytes, jpeg);
+      assert.equal(result.headers['cache-control'], 'private, no-store');
+      assert.equal(result.headers['content-type'], 'image/jpeg');
+      assert.equal(result.headers['x-content-type-options'], 'nosniff');
+      assert.equal(result.headers['set-cookie'], undefined);
+    }
+    assert.deepEqual(requests, [
+      { url: 'http://127.0.0.1:8778/photo?seen=123', headers: undefined },
+      { url: 'http://127.0.0.1:8779/photo?seen=123&size=thumb', headers: undefined },
+    ]);
+  });
+
   await suite.test('raw and encoded path confusion cannot bypass access checks', async () => {
     const paths = ['/api/../api/connector', '/api/%2e%2e/api/connector', '/api%2fconnector', '/api/%2563onnector',
       '/api/connector%5csessions', '/api//connector', '//example.org/api/test', '/api/%00test', '/api/%zz',
@@ -252,9 +282,11 @@ test('public app gateway protects app traffic while retaining the existing MCP c
     assert.equal(catalog.isError, false);
     assert.doesNotMatch(catalog.content[0].text, /activity/i);
     assert.equal((await tool('app_catalog', { app: 'activity', source: true })).isError, true);
-    for (const path of ['/api/activity', '/api/%61ctivity/', '/api/activity?before=123', '/api/activity?camera=2']) {
+    for (const path of ['/api/activity', '/api/%61ctivity/', '/api/activity?before=123', '/api/activity?camera=2',
+      '/api/activity/photo?seen=123', '/api/activity/photo?camera=2&seen=123&size=thumb', '/api/%61ctivity/photo?seen=123']) {
       assert.equal((await tool('app_read', { path })).isError, true);
     }
+    assert.equal((await call('/api/activity/photo?seen=123', { headers: { Authorization: `Bearer ${mcpToken}` } })).status, 401);
     assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/enabled',
       body: { enabled: true } })).isError, true);
     assert.equal((await tool('app_write', { method: 'POST', path: '/api/activity/burst',

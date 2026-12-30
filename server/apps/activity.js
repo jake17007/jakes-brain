@@ -1,12 +1,13 @@
 // Private Activity timeline. Access is limited to the local desktop and signed-in app.
-// All three routes accept camera=1 (default) or camera=2. Each receiver owns its own timeline and controls.
+// All routes accept camera=1 (default) or camera=2. Each receiver owns its timeline, photos and controls.
 // GET /api/activity[?camera=2&before=<Unix seconds>] -> { enabled, interval, lastContact,
-//   nextCheck, battery, archive?, burstQueued?, burstUntil?, entries: [{ seen, presence, activity, description, status }], more }
+//   nextCheck, battery, archive?, burstQueued?, burstUntil?, entries: [{ seen, presence, activity, description, status, photo? }], more }
+// GET /api/activity/photo?seen=<positive integer Unix seconds>[&camera=2][&size=thumb] -> private JPEG or 404.
 // interval is in seconds. Normal checks use 60, older receivers use 300 and temporary checks use 30.
 // archive reports the last save attempt on the Linux PC. Only allowlisted status codes leave it.
 // POST /api/activity/enabled { enabled: boolean } -> { enabled }
 // POST /api/activity/burst { enabled: boolean } -> { enabled } for 30-second checks for ten minutes.
-// Times are Unix seconds. The receiver handles inference. No image or model routes.
+// Times are Unix seconds. The receiver handles inference and archive lookup.
 import { HttpError, readJsonBody } from '../http.js';
 
 const unavailable = () => new HttpError(503, 'Activity is temporarily unavailable.');
@@ -28,24 +29,26 @@ function requireLocal(req) {
   }
 }
 
-function cameraPort(params, paging = false) {
+function cameraPort(params, extra = []) {
   const camera = params.get('camera') ?? '1';
-  const expected = Number(params.has('camera')) + Number(paging && params.has('before'));
+  const expected = ['camera', ...extra].filter(key => params.has(key)).length;
   if (!['1', '2'].includes(camera) || params.size !== expected) {
     throw new HttpError(400, 'Unexpected camera or query parameters.');
   }
   return camera === '2' ? 8779 : 8778;
 }
 
-async function receiver(port, path, options = {}) {
+async function receiver(port, path, { photo = false, ...options } = {}) {
   const limit = 512 * 1024;
+  const type = photo ? 'image/jpeg' : 'application/json';
   try {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {
       ...options, signal: AbortSignal.timeout(3000), redirect: 'error', cache: 'no-store',
     });
-    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0] !== 'application/json'
+    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0] !== type
         || Number(response.headers.get('content-length')) > limit) {
       await response.body?.cancel();
+      if (photo && response.status === 404) return null;
       throw unavailable();
     }
     const chunks = [];
@@ -55,7 +58,10 @@ async function receiver(port, path, options = {}) {
       if (size > limit) throw unavailable();
       chunks.push(chunk);
     }
-    return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+    const body = Buffer.concat(chunks, size);
+    if (!photo) return JSON.parse(body.toString('utf8'));
+    if (size < 4 || body.readUInt16BE(0) !== 0xffd8 || body.readUInt16BE(size - 2) !== 0xffd9) throw unavailable();
+    return body;
   } catch {
     throw unavailable();
   }
@@ -74,7 +80,9 @@ function projectEntry(e) {
       || typeof e.activity !== 'string' || e.activity.length > 200
       || typeof e.description !== 'string' || e.description.length > 1000
       || (e.status === 'ready' && (!e.activity.trim() || !e.description.trim()))) throw unavailable();
-  return { seen: e.seen, presence: e.presence, activity: e.activity, description: e.description, status: e.status };
+  const entry = { seen: e.seen, presence: e.presence, activity: e.activity, description: e.description, status: e.status };
+  if (typeof e.photo === 'boolean') entry.photo = e.photo;
+  return entry;
 }
 
 function control(path) {
@@ -101,7 +109,7 @@ export default {
   register(r) {
     r.get('/api/activity', async (req, res, { url }) => {
       requireLocal(req);
-      const port = cameraPort(url.searchParams, true);
+      const port = cameraPort(url.searchParams, ['before']);
       const before = url.searchParams.get('before');
       if (before !== null && (!/^\d{1,12}(?:\.\d{1,12})?$/.test(before) || Number(before) <= 0)) {
         throw new HttpError(400, 'Supply one positive timestamp for before.');
@@ -118,6 +126,21 @@ export default {
         archive: archiveStatuses.has(data.archive) ? data.archive : undefined,
         burstUntil: data.burstUntil, burstQueued: data.burstQueued,
         entries: data.entries.map(projectEntry), more: data.more };
+    });
+    r.get('/api/activity/photo', async (req, res, { url }) => {
+      requireLocal(req);
+      const port = cameraPort(url.searchParams, ['seen', 'size']);
+      const seen = url.searchParams.get('seen');
+      const size = url.searchParams.get('size');
+      if (!/^[1-9]\d{0,11}$/.test(seen) || (size !== null && size !== 'thumb')) {
+        throw new HttpError(400, 'Supply positive integer seconds for seen and optionally size=thumb.');
+      }
+      const jpeg = await receiver(port, `/photo?seen=${seen}${size ? '&size=thumb' : ''}`, { photo: true });
+      if (!jpeg) throw new HttpError(404, 'No saved photo for this check.');
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length,
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'same-origin' });
+      res.end(req.method === 'HEAD' ? undefined : jpeg);
     });
     r.post('/api/activity/enabled', control('/enabled'));
     r.post('/api/activity/burst', control('/burst'));
