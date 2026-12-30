@@ -467,13 +467,57 @@ function stepFor(equipment, muscle) {
   return lb ? 5 : 2.5;
 }
 
+// Did Jake note that he did a different exercise in this slot that day? The saved note is
+// "Prescription: …" + the routine's own note + whatever Jake typed. Drop the prescription and
+// the routine's note (`planNote`), then look for words that mean a swap ("doing leg press
+// instead", "used dumbbells", "subbed", "machine was taken"). Returns Jake's words, or ''.
+const SWAP_WORDS = /\b(instead|used|using|subbed|sub|subs|substitut\w*|swap\w*|switch\w*|replac\w*|taken|busy|occupied|unavailable|broken|no\s+\w+\s+(?:available|free|open)|couldn'?t|could\s+not|didn'?t\s+have)\b/i;
+export function userNote(note, planNote = '') {
+  let text = String(note || '');
+  text = text.replace(/^Prescription:[^\n]*(\n\n|$)/, '');
+  const plan = String(planNote || '').trim();
+  if (plan) text = text.split(plan).join('');
+  return text.trim();
+}
+export function swapNote(note, planNote = '') {
+  const text = userNote(note, planNote);
+  return text && SWAP_WORDS.test(text) ? text : '';
+}
+
 // Next workout's weight for a weight-and-reps exercise, from the last two workouts with it.
 // With a rep range in the routine (e.g. 8–12): every set at the top weight reached the top of
 // the range -> add a step and go back to the bottom; missed the bottom twice running at that
 // weight -> back off 10%; otherwise same weight, one more rep. Without a range: every set at
 // the top weight matched the first set's reps -> add a step; otherwise stay and match it.
 // Returns { weight_kg, reps, reason } or null (no weighted sets logged yet).
-export function suggestNext(sessions, { prescription = '', equipment = 'Other', muscle = '' } = {}) {
+// Workouts whose note says a different exercise was done there are skipped, so their numbers
+// never drive the suggestion; the reason then says which date was skipped and why.
+export function suggestNext(allSessions, { prescription = '', equipment = 'Other', muscle = '', planNote = '' } = {}) {
+  if (!allSessions || !allSessions.length) return null;
+  const skipped = [];
+  const sessions = [];
+  for (const s of allSessions) {
+    const swap = swapNote(s.note, planNote);
+    if (swap && !sessions.length) skipped.push({ date: s.started_at, note: swap });
+    else if (!swap) sessions.push(s);
+  }
+  if (!sessions.length) {
+    return skipped.length ? { weight_kg: null, reps: null, skippedOnly: true, reason: skipText(skipped) } : null;
+  }
+  const tip = suggestFrom(sessions, { prescription, equipment, muscle });
+  if (tip && skipped.length) tip.reason = `${tip.reason} ${skipText(skipped)}`;
+  return tip;
+}
+
+function skipText(skipped) {
+  const short = (t) => (t.length > 60 ? `${t.slice(0, 57)}…` : t);
+  const first = skipped[0];
+  const day = new Date(first.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const more = skipped.length > 1 ? ` and ${skipped.length - 1} more` : '';
+  return `Skipped ${day}${more}: your note says "${short(first.note)}".`;
+}
+
+function suggestFrom(sessions, { prescription = '', equipment = 'Other', muscle = '' } = {}) {
   if (!sessions || !sessions.length) return null;
   const weighted = (s) => s.kind !== 'warmup' && s.weight_kg > 0 && s.reps > 0;
   const last = sessions[0].sets.filter(weighted);

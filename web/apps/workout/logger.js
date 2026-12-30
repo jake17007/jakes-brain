@@ -15,7 +15,7 @@ import { pickExercises } from './picker.js';
 import {
   getUnits, distanceUnit, fmtClock, fmtLong, fmtWeight, digitsToClock, clockToSeconds, setText, setLabels, SET_KIND_LABELS,
   REST_CHOICES, HOLD_CHOICES, blankSet, draftSet, serverSet, draftExercise, writeActive, clearActive, uid,
-  exerciseById, formVideoUrl, editVideoLink, nativeTimer, unlockAudio, ding, historySummary, historyRow, suggestNext,
+  exerciseById, formVideoUrl, editVideoLink, nativeTimer, unlockAudio, ding, historySummary, historyRow, suggestNext, swapNote,
 } from './lib.js';
 
 const { api, el, toast, haptic, navbar, navButton, icon, confirmSheet, actionSheet, holdReload, releaseReload, nav } = kit;
@@ -288,7 +288,9 @@ export function mountLogger(root, ctx, draft, { onDone } = {}) {
     if (mode === 'active' && ex.kind === 'weight') {
       const lib = exerciseById(ex.exercise_id);
       const tip = suggestNext(sessions, { prescription: ex.prescription, equipment: lib?.equipment, muscle: lib?.muscle || ex.muscle });
-      if (tip) {
+      if (tip && tip.skippedOnly) {
+        parts.push(el('div', { class: 'wo-suggest-empty', text: `No suggestion yet. ${tip.reason}` }));
+      } else if (tip) {
         const value = `${fmtWeight(tip.weight_kg)} ${units} × ${tip.reps}`;
         parts.push(el('div', { class: 'wo-suggest' },
           el('div', { class: 'wo-suggest-text' },
@@ -312,12 +314,13 @@ export function mountLogger(root, ctx, draft, { onDone } = {}) {
           redrawCard(ex);
         },
       }, el('span', { class: 'wo-hist-k', text: 'History' }),
-      el('span', { class: 'wo-hist-sum', text: historySummary(ex.kind, sessions, ex.distance_unit) }),
+      el('span', { class: 'wo-hist-sum', text: historySummary(ex.kind, sessions.filter((x) => !swapNote(x.note)).length ? sessions.filter((x) => !swapNote(x.note)) : sessions, ex.distance_unit) }),
       icon(open ? 'chevron-up' : 'chevron-down', { size: 16, strokeWidth: 2.4 })));
       if (open) {
         parts.push(el('ul', { class: 'wo-hist-list' }, ...sessions.map((session) => {
           const row = historyRow(ex.kind, session, ex.distance_unit);
-          return el('li', null, el('span', { class: 'wo-hist-date', text: row.date }), el('span', { class: 'wo-hist-sets', text: row.text }));
+          const swap = swapNote(session.note);
+          return el('li', null, el('span', { class: 'wo-hist-date', text: row.date }), el('span', { class: 'wo-hist-sets', text: swap ? `${row.text} · different exercise: ${swap}` : row.text }));
         })));
       }
     }

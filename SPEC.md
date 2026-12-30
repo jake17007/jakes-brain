@@ -463,6 +463,12 @@ database, untouched). The native recorder (`ios/JakesData/VoiceRecorder.swift`) 
     → about −10%; else same weight, +1 rep. Without a range: every set at the top weight matched the
     first set's reps → add a step, else stay. Steps (lb/kg): barbell and machine 5/2.5 (legs 10/5),
     dumbbell 5/2, kettlebell 9/4, other 5/2.5.
+  - Swapped exercises (2026-12-30): `recent` and exercise history return each workout's exercise
+    `note`. When Jake's own part of that note (after the "Prescription:" line) says he did something
+    else there — words like instead, used/using, subbed, swapped, switched, replaced, taken, busy,
+    broken (`swapNote` in lib.js) — that workout is left out of the suggestion and the history
+    trend, the reason says which date was skipped and quotes the note, and the history list marks
+    it "different exercise". If every recent workout was a swap, no weight is suggested.
   - Time exercises get a Timer column: play counts down the set's time (else the previous time,
     else a 15 s–2 min choice), then logs it, checks the set and starts the rest. The bottom bar
     shows Hold with Cancel / Done (Done = log the time held so far). `draft.hold` keeps it across reloads.

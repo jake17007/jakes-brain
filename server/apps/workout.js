@@ -14,10 +14,11 @@
 //            name/muscle/equipment/kind: custom only (kind only while unused). video_url: any exercise,
 //            an https link (max 500) to a form video, '' clears it (the app then searches YouTube).
 //   DELETE /api/workout/exercises/:id              -> 204   (custom and unused only, else 409)
-//   GET    /api/workout/exercises/:id/history      -> { exercise, sessions: [{id, title, started_at, sets}], records }
+//   GET    /api/workout/exercises/:id/history      -> { exercise, sessions: [{id, title, started_at, note, sets}], records }
 //   GET    /api/workout/previous?ids=1,2&exclude=<session id> -> { previous: { <exercise id>: [sets of the last workout with it] } }
 //   GET    /api/workout/recent?ids=1,2&limit=5&exclude=<session id>
-//                                                  -> { recent: { <exercise id>: [{id, title, started_at, sets}] } }
+//                                                  -> { recent: { <exercise id>: [{id, title, started_at, note, sets}] } }
+//           note is that workout's note on the exercise (the logger reads it to spot swapped exercises)
 //            the last `limit` (1-10, default 5) workouts with each exercise, newest first
 //   GET    /api/workout/sessions?before=<started_at ISO>&limit=20 -> { sessions: [session], more }
 //   POST   /api/workout/sessions {title, started_at, ended_at, notes?, routine_id?, advance_program?, exercises} -> 201 { session }
@@ -716,8 +717,9 @@ function workoutRepo(db) {
     WHERE en.exercise_id = ? AND en.session_id != ? ORDER BY w.started_at DESC, w.id DESC, en.position DESC LIMIT 1`);
   const setsOfEntry = db.prepare('SELECT * FROM workout_sets WHERE entry_id = ? ORDER BY position');
   const historyStmt = db.prepare(`
-    SELECT w.id, w.title, w.started_at, s.kind, s.weight_kg, s.reps, s.seconds, s.meters
+    SELECT w.id, w.title, w.started_at, e.note, s.kind, s.weight_kg, s.reps, s.seconds, s.meters
     FROM workout_sets s JOIN workout_sessions w ON w.id = s.session_id
+    JOIN workout_entries e ON e.id = s.entry_id
     WHERE s.exercise_id = ? ORDER BY w.started_at DESC, w.id DESC, s.entry_id, s.position`);
   const statsStmt = db.prepare(`
     SELECT w.id, w.started_at, w.ended_at,
@@ -866,7 +868,7 @@ function workoutRepo(db) {
       let cur = null;
       for (const row of historyStmt.all(id)) {
         if (!cur || cur.id !== Number(row.id)) {
-          cur = { id: Number(row.id), title: row.title, started_at: row.started_at, sets: [] };
+          cur = { id: Number(row.id), title: row.title, started_at: row.started_at, note: row.note || '', sets: [] };
           out.push(cur);
         }
         cur.sets.push(setRow(row));
